@@ -100,7 +100,7 @@ def visual(a, b, ignore):
     return dict(regions=changes, aligned=True, offset=[dx / w, dy / h])
 
 
-def semantic(left, right):
+def semantic(left, right, offset=(0, 0)):
     available = right.copy()
     out = []
 
@@ -118,7 +118,24 @@ def semantic(left, right):
             )
         )
 
+    def distance(a, b):
+        return dist([a["box"][i] + offset[i] for i in (0, 1)], b["box"][:2])
+
+    # Reserve unchanged occurrences first. A nearby insertion must not steal a match.
+    pending = []
     for a in left:
+        matches = [
+            r
+            for r in available
+            if r["kind"] == a["kind"]
+            and a["fields"] == r["fields"]
+            and (a["kind"] != "callout" or distance(a, r) < 0.12)
+        ]
+        if matches:
+            available.remove(min(matches, key=lambda r: distance(a, r)))
+        else:
+            pending.append(a)
+    for a in pending:
         f = a["fields"]
         kind = a["kind"]
         opts = [r for r in available if r["kind"] == kind]
@@ -137,8 +154,8 @@ def semantic(left, right):
                 opts = [r for r in opts if r["fields"]["item"] == f["item"]]
         if kind == "callout":
             opts = sorted(
-                (r for r in opts if dist(a["box"][:2], r["box"][:2]) < 0.12),
-                key=lambda r: dist(a["box"][:2], r["box"][:2]),
+                (r for r in opts if distance(a, r) < 0.12),
+                key=lambda r: distance(a, r),
             )[:1]
         if len(opts) != 1:
             add(a, None, kind, " · ".join(f.values()), None, "Check removal")
@@ -154,3 +171,42 @@ def semantic(left, right):
             None, b, b["kind"], None, " · ".join(b["fields"].values()), "Check addition"
         )
     return out
+
+
+def separate_ocr_noise(x, y, records, changes):
+    """Only isolate one-sided, unedited OCR detections with unchanged source pixels."""
+    from PIL import Image, ImageChops
+    from math import floor, ceil
+
+    by_id = {r["id"]: r for r in records}
+    candidates = [
+        c
+        for c in changes
+        if (c["a"] is None or c["b"] is None)
+        and by_id[c["source"]]["method"].endswith("OCR")
+        and not by_id[c["source"]]["version"]
+    ]
+    if (
+        not candidates
+        or any(s["path"].endswith(".pdf") for s in (x, y))
+        or (x["w"], x["h"]) != (y["w"], y["h"])
+        or x["w"] * x["h"] > 24000000
+    ):
+        return changes, []
+    noise = []
+    with Image.open(x["path"]) as a, Image.open(y["path"]) as b:
+        for c in candidates:
+            l, t, r, v = c["a"] or c["b"]
+            w, h = a.size
+            rect = (
+                max(0, floor(l * w) - 3),
+                max(0, floor(t * h) - 3),
+                min(w, ceil(r * w) + 3),
+                min(h, ceil(v * h) + 3),
+            )
+            delta = ImageChops.difference(
+                a.crop(rect).convert("RGBA"), b.crop(rect).convert("RGBA")
+            )
+            if delta.getbbox(alpha_only=False) is None:
+                noise.append(c)
+    return [c for c in changes if c not in noise], noise

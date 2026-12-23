@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import cv2 as cv
@@ -143,8 +144,8 @@ def scan(im, region):
     H, W = a.shape[:2]
     left, top, right, bottom = region
     words = []
-    for y in range(0, H, 2600):
-        for x in range(0, W, 3500):
+    for y in range(0, max(1, H - 250), 2600):
+        for x in range(0, max(1, W - 300), 3500):
             tile = a[y : y + 2850, x : x + 3800]
             if tile.size == 0:
                 continue
@@ -164,7 +165,15 @@ def scan(im, region):
                 else run()
             )
             for u, v, m, n, t in found:
-                if (x and m < 260) or (y and n < 210):
+                # Each tile owns the centers up to the midpoint of the overlap.
+                # Reject cut-off fragments on either side of an interior edge.
+                hx, hy = (u + m) / 2, (v + n) / 2
+                if (
+                    (x and (hx < 150 or u < 2))
+                    or (y and (hy < 125 or v < 2))
+                    or (x + 3800 < W and (hx >= 3650 or m > 3798))
+                    or (y + 2850 < H and (hy >= 2725 or n > 2848))
+                ):
                     continue
                 words.append(
                     (
@@ -203,7 +212,7 @@ def lines(ws):
 
 
 title = re.compile(
-    r"^(part\s*(?:number|no\.?|#)|drawing\s*(?:number|no\.?)|revision|rev\.?|material|scale|units?|author|drawn by|date|sheet)\s*[:=]?\s+(.+)$",
+    r"^(part\s*(?:number|no\.?|#)|drawing\s*(?:number|no\.?)|revision|rev\.?|material|scale|units?|author|drawn by|date|sheet)(?:\s*[:=]\s*|\s+)(.+)$",
     re.I,
 )
 
@@ -224,7 +233,6 @@ def parse(ws, method):
 
     cols = None
     for g in lines(ws):
-        raw = text(g)
         names = [w[4].lower().strip(" .:#") for w in g]
 
         def col(options):
@@ -244,7 +252,9 @@ def parse(ws, method):
         end = len(g)
         if (
             None not in (ii, nn, mm)
-            and ii < nn < mm
+            and ii == 0
+            and len({ii, nn, mm, qq}) == 4
+            and nn < mm
             and (qq is not None or mm - nn >= 3)
         ):
             if qq is None:
@@ -608,25 +618,64 @@ def extract(path, page):
             b = fitz.Rect(r) * p.rotation_matrix
             return (b.x0 / w, b.y0 / h, b.x1 / w, b.y1 / h)
 
+        # Group native spans before page rotation, in the original table axes.
+        uw, uh = p.cropbox.width, p.cropbox.height
         ws = []
+        directions = Counter()
         for block in p.get_text("dict", flags=0)["blocks"]:
             for line in block.get("lines", []):
                 for span in line["spans"]:
                     if span["text"].strip():
-                        ws.append((*norm(span["bbox"]), span["text"].strip()))
+                        dx, dy = line["dir"]
+                        directions[
+                            {(1, 0): 0, (0, -1): 1, (-1, 0): 2, (0, 1): 3}.get(
+                                (round(dx), round(dy)), 0
+                            )
+                        ] += len(span["text"])
+                        x, y, r, b = span["bbox"]
+                        ws.append(
+                            (x / uw, y / uh, r / uw, b / uh, span["text"].strip())
+                        )
+
+        # CAD producers sometimes rotate the text itself and compensate with /Rotate.
+        def turn(box, count):
+            l, t, r, b = box
+            for _ in range(count % 4):
+                l, t, r, b = 1 - b, l, 1 - t, r
+            return [l, t, r, b]
+
+        orientation = directions.most_common(1)[0][0] if directions else 0
+        upright = [(*turn(w[:4], orientation), w[4]) for w in ws]
+        out = parse(upright, "Vector")
+        title_hints(upright, out)
+        for row in out:
+            row["box"] = [
+                min(1, max(0, v))
+                for v in turn(row["box"], p.rotation // 90 - orientation)
+            ]
         if len(ws) < 15 and len(p.get_drawings()) > 150:
-            return outline_records(
+            extra = outline_records(
                 drawing.render(path, page, 4420),
-                ws,
+                [(*norm((x * uw, y * uh, r * uw, b * uh)), v) for x, y, r, b, v in ws],
                 lambda: drawing.render(path, page, 3000),
             )
-        out = parse(ws, "Vector")
-        title_hints(ws, out)
+            # Sparse CAD exports can still contain native title fields.
+            for row in extra:
+                if not any(
+                    row["fields"] == prev["fields"]
+                    and abs(row["box"][0] - prev["box"][0]) < 0.03
+                    and abs(row["box"][1] - prev["box"][1]) < 0.03
+                    for prev in out
+                ):
+                    out.append(row)
+            if not ws or not p.get_image_info():
+                return out
         areas = [norm(a["bbox"]) for a in p.get_image_info()] if ws else [(0, 0, 1, 1)]
         for area in set(areas):
             l, t, r, b = area
             area = (max(0, l), max(0, t), min(1, r), min(1, b))
-            if (r - l) * (b - t) < 0.002:
+            l, t, r, b = area
+            if r <= l or b <= t or (r - l) * (b - t) < 0.002:
                 continue
             im = drawing.render(path, page, min(5500, max(3100, int(w * 4.17))), area)
             out += read_raster(im, area)

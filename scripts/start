@@ -1,8 +1,4 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-.venv/bin/python -c 'from app.store import init;init()'
-.venv/bin/python -m app.worker &
-w=$!
-trap 'kill "$w" 2>/dev/null || true' EXIT INT TERM
-.venv/bin/python -m uvicorn app.api:app --host 127.0.0.1 --port "${PORT:-8042}"
+exec .venv/bin/python folio.py

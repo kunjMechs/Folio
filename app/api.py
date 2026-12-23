@@ -1,14 +1,20 @@
+import csv
 import hashlib
+import io
 import json
+import os
 import shutil
+import subprocess
+import tempfile
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Response, UploadFile
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import drawing, store
+from . import compare, drawing, report, store, vision
 
 app = FastAPI(title="Folio • Drawing review")
 
@@ -16,7 +22,6 @@ app = FastAPI(title="Folio • Drawing review")
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
 )
-from fastapi import Request
 
 
 @app.middleware("http")
@@ -33,50 +38,66 @@ def require(v, msg="Not found", status=404):
     return v
 
 
-def ingest(project, inputs):
+def prepare(folder, inputs):
+    folder.mkdir()
+    total = 0
+    pages = []
+    for n, (name, f) in enumerate(inputs):
+        suffix = Path(name).suffix.lower()
+        require(
+            suffix in [".pdf", ".png", ".jpeg", ".jpg"], "Use PDF, PNG or JPEG", 422
+        )
+        path = folder / (str(n) + suffix)
+        digest = hashlib.sha256()
+        with path.open("wb") as out:
+            while chunk := f.read(1024**2):
+                total += len(chunk)
+                require(total <= 100000000, "Package exceeds 100 MB", 413)
+                digest.update(chunk)
+                out.write(chunk)
+        for idx, (w, h) in enumerate(drawing.inspect(path)):
+            require(
+                0.08 < w / h < 12 and len(pages) < 50,
+                "Check aspect ratio and 50-sheet limit",
+                422,
+            )
+            pages.append((Path(name).name, str(path), idx, w, h, digest.hexdigest()))
+    require(pages, "Empty upload", 422)
+    return pages
+
+
+def ingest(project, inputs, second=None):
+    require(
+        project.strip() and project not in (".", "..") and len(project) <= 150,
+        "Use a project name of 1–150 characters.",
+        422,
+    )
     folder = store.ROOT / uuid.uuid4().hex
     folder.mkdir()
     try:
-        total = 0
-        pages = []
-        for n, (name, f) in enumerate(inputs):
-            suffix = Path(name).suffix.lower()
-            require(
-                suffix in [".pdf", ".png", ".jpeg", ".jpg"], "Use PDF, PNG or JPEG", 422
-            )
-            path = folder / (str(n) + suffix)
-            digest = hashlib.sha256()
-            with path.open("wb") as out:
-                while chunk := f.read(1024**2):
-                    total += len(chunk)
-                    require(total <= 100000000, "Package exceeds 100 MB", 413)
-                    digest.update(chunk)
-                    out.write(chunk)
-            for idx, (w, h) in enumerate(drawing.inspect(path)):
-                require(
-                    0.08 < w / h < 12 and len(pages) < 50,
-                    "Check aspect ratio and 50-sheet limit",
-                    422,
-                )
-                pages.append(
-                    (Path(name).name, str(path), idx, w, h, digest.hexdigest())
-                )
-        require(pages, "Empty upload", 422)
+        # Nothing enters the work queue until both revisions pass preflight.
+        batches = [prepare(folder / "A", inputs)]
+        if second:
+            batches.append(prepare(folder / "B", second))
+        ids = []
         with store.db() as d:
-            i = d.execute(
-                "insert into revisions(project,name) values(?,?)",
-                (project, Path(inputs[0][0]).name),
-            ).lastrowid
-            for original, *page in pages:
-                s = d.execute(
-                    "insert into sheets(revision,path,page,w,h,digest) values(?,?,?,?,?,?)",
-                    (i, *page),
+            for pages in batches:
+                i = d.execute(
+                    "insert into revisions(project,name) values(?,?)",
+                    (project, pages[0][0]),
                 ).lastrowid
-                d.execute(
-                    "insert into source_files(sheet,name) values (?,?)", (s, original)
-                )
-                d.execute("insert into jobs(sheet) values(?)", (s,))
-        return {"revision_id": i, "run_id": i}
+                for original, *page in pages:
+                    s = d.execute(
+                        "insert into sheets(revision,path,page,w,h,digest) values(?,?,?,?,?,?)",
+                        (i, *page),
+                    ).lastrowid
+                    d.execute(
+                        "insert into source_files(sheet,name) values (?,?)",
+                        (s, original),
+                    )
+                    d.execute("insert into jobs(sheet) values(?)", (s,))
+                ids.append(i)
+        return {"revision_id": ids[0], "run_id": ids[0], "revision_ids": ids}
     except Exception as e:
         shutil.rmtree(folder, ignore_errors=True)
         if isinstance(e, HTTPException):
@@ -87,8 +108,33 @@ def ingest(project, inputs):
 
 
 @app.post("/api/projects/{project}/revisions", status_code=202)
-def upload(project: str, files: list[UploadFile]):
-    return ingest(project, [(x.filename, x.file) for x in files])
+def upload(
+    project: str, files: list[UploadFile], second: list[UploadFile] | None = None
+):
+    return ingest(
+        project,
+        [(x.filename, x.file) for x in files],
+        [(x.filename, x.file) for x in second or []],
+    )
+
+
+@app.get("/api/health")
+def health():
+    """Share availability and aggregate progress without paths, keys or part data."""
+    try:
+        result = subprocess.run(
+            ["tesseract", "--list-langs"], capture_output=True, timeout=4, check=True
+        )
+        ocr = b"eng" in result.stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        ocr = False
+    with store.db() as d:
+        jobs = dict(d.execute("select state,count(*) from jobs group by state"))
+    return {
+        "ocr": ocr,
+        "jobs": jobs,
+        "vision_configured": bool(vision.configuration()[0]),
+    }
 
 
 @app.get("/api/projects")
@@ -104,9 +150,11 @@ def projects():
 
 @app.post("/api/demo/{project}")
 def demo(project: str):
-    for name in ("Fixture-A.pdf", "Fixture-B.pdf"):
-        with open("samples/" + name, "rb") as f:
-            ingest(project, [(name, f)])
+    with (
+        open("samples/Fixture-A.pdf", "rb") as first,
+        open("samples/Fixture-B.pdf", "rb") as second,
+    ):
+        ingest(project, [("Fixture-A.pdf", first)], [("Fixture-B.pdf", second)])
     return project
 
 
@@ -127,7 +175,7 @@ def project_data(project: str):
         logs = [
             dict(r)
             for r in d.execute(
-                "select h.* from history h join records f on f.id=h.record join sheets s on s.id=f.sheet join revisions r on r.id=s.revision where r.project=? order by h.id desc",
+                "select h.*,s.id as sheet,s.revision,s.page,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,f.box from history h join records f on f.id=h.record join sheets s on s.id=f.sheet join revisions r on r.id=s.revision where r.project=? order by h.id desc",
                 (project,),
             )
         ]
@@ -159,16 +207,83 @@ def image(s: int, width: int = 1600):
     )
 
 
-from pydantic import BaseModel, Field
-
-from . import compare
-
-
-class Edit(BaseModel):
-    version: int
+class Review(BaseModel):
+    model_config = {"str_strip_whitespace": True}
     fields: dict[str, str]
     reviewer: str = Field(min_length=1, max_length=100)
     reason: str = Field(min_length=1, max_length=500)
+
+
+class Edit(Review):
+    version: int
+
+
+class Annotation(Review):
+    box: tuple[float, float, float, float]
+    kind: str
+
+
+@app.post("/api/sheets/{sid}/records", status_code=201)
+def annotate(sid: int, e: Annotation):
+    """Preserve a missed observation as manually supplied evidence."""
+    keys = set(e.fields)
+    require(store.valid_box(e.box), "Select a region within the sheet.", 422)
+    require(
+        (
+            e.kind == "bom"
+            and keys == {"item", "name", "material", "qty"}
+            and e.fields["name"]
+        )
+        or (e.kind == "callout" and keys == {"text"})
+        or (
+            e.kind == "title"
+            and len(keys) == 1
+            and keys
+            <= {
+                "part",
+                "revision",
+                "material",
+                "scale",
+                "units",
+                "author",
+                "date",
+                "sheet",
+                "drawing",
+            }
+        ),
+        "Select a valid field type.",
+        422,
+    )
+    require(
+        any(e.fields.values()) and all(len(v) <= 1000 for v in e.fields.values()),
+        "Enter a value.",
+        422,
+    )
+    with store.db() as d:
+        d.execute("begin immediate")
+        job = require(
+            d.execute("select state from jobs where sheet=?", (sid,)).fetchone()
+        )
+        require(job["state"] == "done", "Wait for extraction to finish.", 409)
+        require(
+            not any(
+                r["fields"] == e.fields and r["box"] == list(e.box)
+                for r in store.records(d, sid)
+            ),
+            "Already recorded.",
+            409,
+        )
+        i = store.add(
+            d, sid, dict(kind=e.kind, box=e.box, method="Manual", fields=e.fields)
+        )
+        d.execute("update records set original='{}',version=1 where id=?", (i,))
+        if e.kind == "bom":
+            store.relink(d, sid)
+        d.execute(
+            "insert into history(record,old,new,reviewer,reason) values(?,?,?,?,?)",
+            (i, "{}", json.dumps(e.fields), e.reviewer, e.reason),
+        )
+    return {"id": i}
 
 
 @app.patch("/api/records/{i}")
@@ -185,27 +300,18 @@ def edit(i: int, e: Edit):
             "Invalid fields",
             422,
         )
+        require(
+            e.fields != json.loads(row["fields"]) and any(e.fields.values()),
+            "Change a value before saving.",
+            422,
+        )
         new = json.dumps(e.fields)
         d.execute(
             "update records set fields=?,version=version+1,flag=0 where id=?", (new, i)
         )
         if row["kind"] == "bom":
             store.part(d, i, e.fields)
-            parts = d.execute(
-                "select p.record,p.item from parts p join records r on r.id=p.record where r.sheet=?",
-                (row["sheet"],),
-            ).fetchall()
-            groups = {}
-            for rec, item in parts:
-                groups.setdefault(item, []).append(rec)
-            for rec, item in parts:
-                prefix = item.rpartition(".")[0]
-                ids = groups.get(prefix, []) if prefix else []
-                parent = ids[0] if len(ids) == 1 else None
-                d.execute(
-                    "update records set parent=?,flag=max(flag,?) where id=?",
-                    (parent, int(bool(prefix and not parent)), rec),
-                )
+            store.relink(d, row["sheet"])
         d.execute(
             "insert into history(record,old,new,reviewer,reason) values(?,?,?,?,?)",
             (i, row["fields"], new, e.reviewer, e.reason),
@@ -250,12 +356,17 @@ def diff(a: int, b: int, confirmed: bool = False):
                 409,
             )
     key = f"diff5:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
-    return store.cached(
+    result = store.cached(
         key,
         lambda: compare.visual(
             x, y, [r["box"] for r in left + right if r["method"].endswith("OCR")]
         ),
-    ) | dict(changes=compare.semantic(left, right))
+    )
+    changes = compare.semantic(left, right, result.get("offset", (0, 0)))
+    noise = []
+    if result["aligned"] and not any(result.get("offset", [])):
+        changes, noise = compare.separate_ocr_noise(x, y, left + right, changes)
+    return result | dict(changes=changes, ocr_discrepancies=noise)
 
 
 @app.get("/api/tiles/{s}/{z}/{x}/{y}")
@@ -271,17 +382,6 @@ def tile(s: int, z: int, x: int, y: int):
         media_type="image/png",
         headers={"Cache-Control": "private,max-age=3600"},
     )
-
-
-import base64
-import csv
-import html
-import io
-import os
-import subprocess
-import tempfile
-
-from . import vision
 
 
 @app.get("/api/crop/{i}")
@@ -307,7 +407,6 @@ def transcribe(i: int):
     )
     with store.db() as d:
         r = require(d.execute("select * from records where id=?", (i,)).fetchone())
-    s = sheet(r["sheet"])
     box = json.loads(r["box"])
     require((box[2] - box[0]) * (box[3] - box[1]) < 0.20, "Region too large", 422)
     crop = evidence(i).body
@@ -471,56 +570,7 @@ def export(project: str, fmt: str, a: int = 0, b: int = 0, confirmed: bool = Fal
         content = stream.getvalue()
         mime = "text/csv"
     elif fmt == "html":
-        esc = lambda v: html.escape(str(v))
-        content = '<meta charset="utf-8"><title>Drawing review</title><style>body{font:15px system-ui;margin:5%;color:#153247}img{width:47%;vertical-align:top}td,th{border-bottom:1px solid #ccc;text-align:left;padding:7px}table{width:100%}tr{break-inside:avoid}</style>'
-        content += (
-            f"<h1>{esc(project)}</h1><p>{state} · review source evidence before use</p>"
-        )
-        for sid in [a, b]:
-            if sid:
-                s = sheets[sid]
-                r = sheet(sid)
-                content += f"<b>{esc(s['source_name'])} · page {s['page'] + 1}</b> "
-        if "comparison" in data:
-            comp = data["comparison"]
-            if not comp["aligned"]:
-                content += "<p>Visual alignment uncertain</p>"
-            for c in comp["changes"] + comp["regions"]:
-                content += f"<h3>{esc(c['type'])} {esc(c.get('field', 'feature'))} {esc(c.get('old', ''))} → {esc(c.get('new', ''))}</h3>"
-                for side, sid in [("a", a), ("b", b)]:
-                    if c[side]:
-                        r = sheet(sid)
-                        l, t, u, v = c[side]
-                        box = (
-                            max(0, l - 0.015),
-                            max(0, t - 0.015),
-                            min(1, u + 0.015),
-                            min(1, v + 0.015),
-                        )
-                        pix = drawing.render(r["path"], r["page"], 1400, tuple(box))
-                        pix.thumbnail((540, 160))
-                        content += (
-                            "<div>"
-                            + side.upper()
-                            + " "
-                            + esc([round(x, 4) for x in c[side]])
-                            + '<br><img style="width:auto;max-width:100%" src="data:image/png;base64,'
-                            + base64.b64encode(drawing.png(pix)).decode()
-                            + '"></div>'
-                        )
-        for sid, s in sheets.items():
-            content += f"<h2>{esc(s['source_name'])} · sheet ID {sid} · {s['state']}</h2><table>"
-            for r in s["records"]:
-                content += (
-                    "<tr><td>"
-                    + esc(r["kind"])
-                    + "</td><td>"
-                    + esc(" / ".join(r["fields"].values()))
-                    + "</td><td>"
-                    + esc([round(x, 3) for x in r["box"]])
-                    + "</td></tr>"
-                )
-            content += "</table>"
+        content = report.render(project, data, a, b, sheet)
         mime = "text/html"
     else:
         raise HTTPException(404)

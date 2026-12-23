@@ -8,7 +8,28 @@ export function Viewer({
   marks,
   selected,
   onPick,
+  marking,
+  onRegion,
 }: any) {
+  const [region, setRegion] = useState<number[]>([]);
+  const start = useRef<number[] | null>(null);
+  function position(e: React.PointerEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clamp = (n: number) => Math.max(0, Math.min(1, n));
+    return [
+      clamp((e.clientX - rect.x) / rect.width),
+      clamp((e.clientY - rect.y) / rect.height),
+    ];
+  }
+  function rectangle(e: React.PointerEvent<HTMLDivElement>) {
+    const [x, y] = position(e),
+      [l, t] = start.current!;
+    return [Math.min(x, l), Math.min(y, t), Math.max(x, l), Math.max(y, t)];
+  }
+  useEffect(() => {
+    start.current = null;
+    setRegion([]);
+  }, [marking, a?.id, b?.id]);
   const el = useRef<HTMLDivElement>(null),
     drag = useRef<any>(null);
   const [[W, H], size] = useState([800, 600]),
@@ -26,7 +47,7 @@ export function Viewer({
   useEffect(() => move([1, 0, 0]), [a?.id, b?.id, mode]);
   useEffect(() => {
     if (!selected) return;
-    const box = selected.b || selected.a;
+    const box = mode === "A" ? selected.a : selected.b || selected.a;
     if (box) {
       move([1.8, 0.5 - (box[0] + box[2]) / 2, 0.5 - (box[1] + box[3]) / 2]);
       show(true);
@@ -75,7 +96,7 @@ export function Viewer({
         className="pane"
         key={key}
         onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest("button")) return;
+          if (marking || (e.target as HTMLElement).closest("button")) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = [e.clientX, e.clientY, u, v];
         }}
@@ -114,7 +135,43 @@ export function Viewer({
               alt="Earlier revision"
             />
           )}
+          {marking && (
+            <div
+              className="region-pick"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                start.current = position(e);
+              }}
+              onPointerMove={(e) => {
+                if (start.current) setRegion(rectangle(e));
+              }}
+              onPointerCancel={() => {
+                start.current = null;
+                setRegion([]);
+              }}
+              onPointerUp={(e) => {
+                if (!start.current) return;
+                const box = rectangle(e);
+                start.current = null;
+                setRegion([]);
+                if ((box[2] - box[0]) * w >= 4 && (box[3] - box[1]) * h >= 4)
+                  onRegion(box);
+              }}
+            >
+              {region.length === 4 && (
+                <span
+                  style={{
+                    left: region[0] * 100 + "%",
+                    top: region[1] * 100 + "%",
+                    width: (region[2] - region[0]) * 100 + "%",
+                    height: (region[3] - region[1]) * 100 + "%",
+                  }}
+                />
+              )}
+            </div>
+          )}
           {visible &&
+            !marking &&
             marks.map((m: any, i: number) => {
               const r =
                 m[key] ||

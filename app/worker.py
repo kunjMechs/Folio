@@ -1,4 +1,5 @@
 import json
+import logging
 import subprocess
 import sys
 import time
@@ -11,6 +12,8 @@ def step():
     job = store.claim()
     if not job:
         return False
+    started = time.monotonic()
+    log = logging.getLogger("uvicorn.error")
     try:
         p = subprocess.run(
             [sys.executable, "-m", "app.extract", job["path"], str(job["page"])],
@@ -19,7 +22,15 @@ def step():
         )
         if p.returncode:
             raise ValueError("Extraction failed. Check file and OCR installation.")
-        store.finish(job, json.loads(p.stdout))
+        rows = json.loads(p.stdout)
+        if store.finish(job, rows):
+            log.info(
+                "Sheet %s completed in %.2fs (%s records, attempt %s)",
+                job["sheet"],
+                time.monotonic() - started,
+                len(rows),
+                job["attempt"],
+            )
     except Exception as e:
         traceback.print_exc()
         store.finish(job, [], str(e)[:200])

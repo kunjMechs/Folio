@@ -13,3 +13,10 @@ def test_private_exclusions():
         "app/../secret.py",
     ]:
         assert not allowed(path)
+
+
+def test_quick_start_files():
+    assert allowed("folio.py")
+    assert allowed("web/dist/index.html")
+    assert not allowed("web/dist/.env")
+    assert not allowed("web/dist/assets/arbitrary.js")

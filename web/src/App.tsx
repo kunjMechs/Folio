@@ -14,7 +14,6 @@ import {
   Plus,
   Minus,
   X,
-  History,
   Pencil,
   FileText,
   RefreshCw,
@@ -26,66 +25,89 @@ import { Viewer } from "./Viewer";
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 async function api(path: string, opt?: RequestInit) {
   let r = await fetch("/api/" + path, opt);
-  if (!r.ok) throw Error((await r.json()).detail || r.statusText);
+  if (!r.ok) {
+    const error = await r.json().catch(() => ({}));
+    throw Error(
+      Array.isArray(error.detail)
+        ? error.detail.map((v: any) => v.loc.at(-1) + " · " + v.msg).join(" / ")
+        : error.detail || r.statusText,
+    );
+  }
   return r.json();
 }
 const sheetName = (s: any) =>
   s?.records.find((r: any) => r.fields.sheet)?.fields.sheet;
 const blank = { sheets: [], revisions: [], history: [] };
 function App() {
-  const [suggestion, V] = useState("");
+  const [suggestion, setSuggestion] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
+  const [services, setServices] = useState<{
+    ocr: boolean;
+    vision_configured: boolean;
+  } | null>(null);
+  useEffect(() => {
+    api("health")
+      .then(setServices)
+      .catch(() => setServices(null));
+  }, []);
+  const [marking, setMarking] = useState(false);
   const [cloudRows, setRows] = useState<Record<number, Record<string, string>>>(
     {},
   );
   const [reading, setReading] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
 
-  const [project, P] = useState(""),
-    [list, L] = useState<string[]>([]),
-    [data, D] = useState<any>(blank),
-    [pair, R] = useState<number[]>([]),
-    [num, N] = useState(0),
-    [other, O] = useState(0),
-    [mode, M] = useState("Overlay"),
-    [tab, T] = useState("Changes"),
-    [diff, F] = useState<any>(null),
-    [sel, S] = useState<any>(),
-    [modal, U] = useState(""),
-    [err, E] = useState(""),
-    [busy, B] = useState(false),
-    [editing, I] = useState<any>(),
-    [query, Q] = useState("");
+  const [project, setProject] = useState(""),
+    [list, setProjects] = useState<string[]>([]),
+    [data, setData] = useState<any>(blank),
+    [pair, setPair] = useState<number[]>([]),
+    [num, setSheetIndex] = useState(0),
+    [other, setOtherSheet] = useState(0),
+    [mode, setMode] = useState("Overlay"),
+    [tab, setTab] = useState("Changes"),
+    [diff, setDiff] = useState<any>(null),
+    [sel, setSelected] = useState<any>(),
+    [modal, setModal] = useState(""),
+    [err, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [editing, setEditing] = useState<any>(),
+    [query, setQuery] = useState("");
   const fail = (e: any) => {
-    E(String(e.message));
-    B(false);
+    setError(String(e.message));
+    setBusy(false);
   };
   function open(p: string) {
     localStorage.project = p;
-    D(blank);
-    M("Overlay");
-    T("Changes");
-    Q("");
-    P(p);
-    R([]);
-    O(0);
-    N(0);
-    S(null);
-    F(null);
-    U("");
-    L((l) => [p, ...l.filter((x) => x !== p)]);
+    setData(blank);
+    setMode("Overlay");
+    setTab("Changes");
+    setQuery("");
+    setProject(p);
+    setPair([]);
+    setOtherSheet(0);
+    setSheetIndex(0);
+    setSelected(null);
+    setDiff(null);
+    setModal("");
+    setError("");
+    setProjects((l) => [p, ...l.filter((x) => x !== p)]);
     load(p);
   }
   async function load(p: string) {
     try {
       const d = await api("projects/" + encodeURIComponent(p));
-      if (localStorage.project === p) D(d);
+      if (localStorage.project === p) setData(d);
     } catch (e) {
       fail(e);
+      if (localStorage.project === p)
+        setData((previous: any) => ({ ...previous }));
     }
   }
   async function demo() {
     let p =
-      "Fixture plate " + (list.length ? Date.now().toString().slice(-4) : "");
+      "Fixture plate " + (list.length ? Date.now().toString().slice(-8) : "");
     p = p.trim();
     await api("demo/" + encodeURIComponent(p), { method: "POST" });
     open(p);
@@ -93,7 +115,7 @@ function App() {
   useEffect(() => {
     api("projects")
       .then((l) => {
-        L(l);
+        setProjects(l);
         if (!l.length) return demo();
         open(l.includes(localStorage.project) ? localStorage.project : l[0]);
       })
@@ -141,12 +163,12 @@ function App() {
   const ready = !blocked && a?.state === "done" && b?.state === "done";
   useEffect(() => {
     let active = true;
-    S(null);
-    F(null);
+    setSelected(null);
+    setDiff(null);
     if (ready)
       api("compare/" + a.id + "/" + b.id + "?confirmed=" + verified)
         .then((d) => {
-          if (active) F(d);
+          if (active) setDiff(d);
         })
         .catch(fail);
     return () => {
@@ -187,66 +209,107 @@ function App() {
         [mode === "A" ? "a" : "b"]: r.box,
       }));
   }, [diff, activeTab, current, mode]);
+  useEffect(() => setMarking(false), [current?.id, activeTab]);
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape" && !busy) {
+        setModal("");
+        setMarking(false);
+        setError("");
+      }
+    }
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [busy]);
+  function addRegion(box: number[]) {
+    setMarking(false);
+    const bom = activeTab === "BOM";
+    const fields: Record<string, string> = bom
+      ? { item: "", name: "", qty: "", material: "" }
+      : { text: "" };
+    setEditing({
+      fields,
+      kind: bom ? "bom" : "callout",
+      sheet: current.id,
+      box,
+    });
+    setDraft(fields);
+    setSuggestion(null);
+    setModal("add");
+  }
   function pick(m: any) {
-    S(sel === m ? null : m);
+    setSelected(sel === m ? null : m);
     if (m.r) {
       setDraft(m.r.fields);
-      I(m.r);
-      V("");
-      U("edit");
-    } else if (mode === "A" && !m.a) M("B");
-    else if (mode === "B" && !m.b) M("A");
+      setEditing(m.r);
+      setSuggestion(null);
+      setModal("edit");
+    } else if (mode === "A" && !m.a) setMode("B");
+    else if (mode === "B" && !m.b) setMode("A");
   }
   function tabs(t: string) {
-    S(null);
-    T(t);
-    Q("");
+    setSelected(null);
+    setTab(t);
+    setQuery("");
   }
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     let f = new FormData(e.currentTarget);
-    B(true);
+    setBusy(true);
+    setError("");
     try {
-      if (modal === "edit") {
+      if (modal === "edit" || modal === "add") {
         const fields = Object.fromEntries(
           Object.keys(editing.fields).map((k) => [k, f.get(k)]),
         );
         localStorage.engineer = f.get("reviewer");
-        await api("records/" + editing.id, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            version: editing.version,
-            fields,
-            reviewer: f.get("reviewer"),
-            reason: f.get("reason"),
-          }),
-        });
+        await api(
+          modal === "add"
+            ? "sheets/" + editing.sheet + "/records"
+            : "records/" + editing.id,
+          {
+            method: modal === "add" ? "POST" : "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(modal === "add"
+                ? { box: editing.box, kind: editing.kind }
+                : { version: editing.version }),
+              fields,
+              reviewer: f.get("reviewer"),
+              reason: f.get("reason"),
+            }),
+          },
+        );
         await load(project);
-        U("");
-        S(null);
+        setModal("");
+        setSelected(null);
       } else {
         let name = String(f.get("project")).trim();
         if (!name || name.includes("/"))
           throw Error("Enter a project name without slashes");
-        for (let side of ["first", "second"]) {
-          const body = new FormData();
-          for (let file of f.getAll(side) as File[])
-            if (file.size) body.append("files", file);
-          if (body.has("files"))
-            await api("projects/" + encodeURIComponent(name) + "/revisions", {
-              method: "POST",
-              body,
-            });
+        const body = new FormData();
+        for (const side of ["first", "second"]) {
+          for (const file of f.getAll(side) as File[]) {
+            if (!file.name) continue;
+            if (!file.size)
+              throw Error(
+                "Empty file · " + file.name + ". Select a readable drawing.",
+              );
+            body.append(side === "first" ? "files" : "second", file);
+          }
         }
+        await api("projects/" + encodeURIComponent(name) + "/revisions", {
+          method: "POST",
+          body,
+        });
         open(name);
         tabs("Changes");
-        M("Overlay");
+        setMode("Overlay");
       }
     } catch (e) {
       fail(e);
     } finally {
-      B(false);
+      setBusy(false);
     }
   }
   const number = (n: number) => String(n).padStart(2, "0");
@@ -269,13 +332,13 @@ function App() {
           ))}
         </select>
         <div className="push" />
-        <button onClick={() => U("model")}>
+        <button aria-label="STEP" onClick={() => setModal("model")}>
           <Box /> <span>STEP</span>
         </button>
-        <button onClick={() => U("export")}>
+        <button aria-label="Export" onClick={() => setModal("export")}>
           <Download /> <span>Export</span>
         </button>
-        <button className="primary" onClick={() => U("import")}>
+        <button className="primary" onClick={() => setModal("import")}>
           <Upload />
           Import
         </button>
@@ -293,13 +356,13 @@ function App() {
                       aria-label={"Revision " + (i ? "B" : "A")}
                       value={id}
                       onChange={(e) => {
-                        R(
+                        setPair(
                           i
                             ? [left, +e.target.value]
                             : [+e.target.value, right],
                         );
-                        N(0);
-                        O(0);
+                        setSheetIndex(0);
+                        setOtherSheet(0);
                       }}
                     >
                       {revisions.map((r: any) => (
@@ -324,8 +387,9 @@ function App() {
                     key={t}
                     className={mode === t ? "active" : ""}
                     onClick={() => {
-                      M(t);
-                      S(null);
+                      setMarking(false);
+                      setMode(t);
+                      setSelected(null);
                     }}
                   >
                     {t === "Split" ? (
@@ -350,12 +414,18 @@ function App() {
               a={a}
               b={b}
               mode={
-                single ? "B" : blocked && mode === "Overlay" ? "Split" : mode
+                single
+                  ? "B"
+                  : (blocked || diff?.aligned === false) && mode === "Overlay"
+                    ? "Split"
+                    : mode
               }
               offset={diff?.offset}
               marks={marks}
               selected={sel}
               onPick={pick}
+              marking={marking}
+              onRegion={addRegion}
             />
           ) : (
             <div className="stage" />
@@ -368,10 +438,10 @@ function App() {
                 aria-label={"Sheet " + i}
                 value={i ? b?.id : num}
                 onChange={(e) => {
-                  if (i) O(+e.target.value);
+                  if (i) setOtherSheet(+e.target.value);
                   else {
-                    N(+e.target.value);
-                    O(0);
+                    setSheetIndex(+e.target.value);
+                    setOtherSheet(0);
                   }
                 }}
               >
@@ -408,6 +478,12 @@ function App() {
             )}
           </nav>
           <div className="scroll">
+            {services?.ocr === false && (
+              <p role="status" className="warn">
+                Install Tesseract with English data for scans. Vector PDFs still
+                work.
+              </p>
+            )}
             {pending > 0 && <p role="status">Processing {pending} sheets…</p>}
             {sheets
               .filter((s: any) => s.state === "failed")
@@ -431,12 +507,35 @@ function App() {
                 {history.map((h: any) => (
                   <article key={h.id}>
                     <strong>{h.reviewer}</strong> · {h.at} UTC
-                    {Object.entries(JSON.parse(h.new)).map(([k, v]: any) => (
-                      <div key={k}>
-                        {cap(k)} · {JSON.parse(h.old)[k]} → {v}
-                      </div>
-                    ))}
+                    <div>
+                      {h.source_name} · page {h.page + 1} · revision{" "}
+                      {h.revision}
+                    </div>
+                    {Object.entries(JSON.parse(h.new))
+                      .filter(([k, v]) => JSON.parse(h.old)[k] !== v)
+                      .map(([k, v]: any) => (
+                        <div key={k}>
+                          {cap(k)} · {JSON.parse(h.old)[k] ?? "Added"} → {v}
+                        </div>
+                      ))}
                     <p>{h.reason}</p>
+                    <button
+                      className="source"
+                      onClick={() => {
+                        const r = sheets
+                          .find((s: any) => s.id === h.sheet)
+                          ?.records.find((r: any) => r.id === h.record);
+                        if (r) {
+                          setDraft(r.fields);
+                          setEditing(r);
+                          setSuggestion(null);
+                          setModal("edit");
+                        }
+                      }}
+                    >
+                      <FileText />
+                      View source
+                    </button>
                   </article>
                 ))}
               </>
@@ -452,6 +551,37 @@ function App() {
                 </h2>
                 {activeTab === "Changes" ? (
                   <>
+                    {diff?.ocr_discrepancies?.length > 0 && (
+                      <details>
+                        <summary>
+                          {diff.ocr_discrepancies.length} OCR differences on
+                          unchanged pixels
+                        </summary>
+                        <p>
+                          Excluded from revision counts. Check the source crops
+                          below.
+                        </p>
+                        {diff.ocr_discrepancies.map((c: any) => (
+                          <button
+                            key={c.source}
+                            className="source"
+                            onClick={() => {
+                              const r = [...a.records, ...b.records].find(
+                                (r) => r.id === c.source,
+                              );
+                              if (r) {
+                                setDraft(r.fields);
+                                setEditing(r);
+                                setSuggestion(null);
+                                setModal("edit");
+                              }
+                            }}
+                          >
+                            {c.a ? "A" : "B"} · {c.old || c.new}
+                          </button>
+                        ))}
+                      </details>
+                    )}
                     {diff && !diff.aligned && (
                       <p className="warn">
                         Alignment uncertain. Visual changes withheld.
@@ -463,7 +593,9 @@ function App() {
                           " visual · " +
                           diff.changes.length +
                           " record changes"
-                        : "Waiting for comparison…"}
+                        : blocked
+                          ? "Select and confirm the matching sheets."
+                          : "Waiting for comparison…"}
                     </p>
                   </>
                 ) : (
@@ -472,7 +604,34 @@ function App() {
                       Revision {mode === "A" ? "A" : "B"} · Select a field to
                       review
                     </p>
+                    {current?.state === "done" && (
+                      <>
+                        <button
+                          className="source"
+                          aria-pressed={marking}
+                          onClick={() => {
+                            if (!marking && mode !== "A" && !single)
+                              setMode("B");
+                            setMarking(!marking);
+                          }}
+                        >
+                          <Plus />
+                          {marking
+                            ? "Cancel selection"
+                            : activeTab === "BOM"
+                              ? "Add BOM row"
+                              : "Add field"}
+                        </button>
+                        {marking && (
+                          <p role="status">
+                            Drag a box around the missing information on the
+                            drawing.
+                          </p>
+                        )}
+                      </>
+                    )}
                     {activeTab === "BOM" &&
+                      services?.vision_configured &&
                       records.some((r: any) => r.method === "Table OCR") && (
                         <button
                           type="button"
@@ -506,7 +665,7 @@ function App() {
                       placeholder="Filter records"
                       aria-label="Filter"
                       value={query}
-                      onChange={(e) => Q(e.target.value)}
+                      onChange={(e) => setQuery(e.target.value)}
                     />
                   </>
                 )}
@@ -558,7 +717,12 @@ function App() {
                               {f.item
                                 ? "Qty " + f.qty + " · " + f.material
                                 : (Object.values(f)[0] as string)}{" "}
-                              · {m.r.version ? "Edited" : m.r.method}
+                              ·{" "}
+                              {m.r.method === "Manual"
+                                ? "Manual"
+                                : m.r.version
+                                  ? "Edited"
+                                  : m.r.method}
                               {m.r.flag ? " · Verify" : ""}
                               {cloudRows[m.r.id] && (
                                 <small>
@@ -582,8 +746,8 @@ function App() {
                     </React.Fragment>
                   );
                 })}
-                {!marks.length && !pending && (
-                  <p>No matching results on this sheet.</p>
+                {!marks.length && !pending && activeTab !== "Changes" && (
+                  <p>No records detected here. Mark a region to add one.</p>
                 )}
               </>
             )}
@@ -594,53 +758,106 @@ function App() {
         <div
           className="shade"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) U("");
+            if (!busy && e.target === e.currentTarget) setModal("");
           }}
         >
           <form onSubmit={submit} role="dialog">
             <button
               type="button"
               className="close"
+              disabled={busy}
               aria-label="Close"
-              onClick={() => U("")}
+              onClick={() => setModal("")}
             >
               <X />
             </button>
-            {modal === "edit" ? (
+            {modal === "edit" || modal === "add" ? (
               <>
-                <h2>Review {editing.kind === "bom" ? "item" : "field"}</h2>
-                <img
-                  alt="Original source region"
-                  src={"/api/crop/" + editing.id}
-                  style={{
-                    marginTop: 16,
-                    width: "100%",
-                    objectFit: "contain",
-                    maxHeight: 110,
-                    border: "1px solid #dce2e8",
-                  }}
-                />
+                <h2>
+                  {modal === "add" ? "Add" : "Review"}{" "}
+                  {editing.kind === "bom" ? "item" : "field"}
+                </h2>
                 <p>
-                  {editing.method} · Original value ·{" "}
-                  {Object.values(editing.original).join(" / ")}
+                  {sheets.find((s: any) => s.id === editing.sheet)?.source_name}{" "}
+                  · page{" "}
+                  {1 + sheets.find((s: any) => s.id === editing.sheet)?.page}
                 </p>
-                {cloudRows[editing.id] && (
-                  <div className="proposal">
-                    <strong>Gemini suggestion · verify against crop</strong>
-                    <p>{Object.values(cloudRows[editing.id]).join(" / ")}</p>
-                    <button
-                      type="button"
-                      onClick={() => setDraft(cloudRows[editing.id])}
+                {modal === "add" && editing.kind !== "bom" && (
+                  <label>
+                    Field type
+                    <select
+                      value={Object.keys(editing.fields)[0]}
+                      onChange={(e) => {
+                        const key = e.target.value;
+                        const fields = { [key]: Object.values(draft)[0] || "" };
+                        setEditing({
+                          ...editing,
+                          fields,
+                          kind: key === "text" ? "callout" : "title",
+                        });
+                        setDraft(fields);
+                      }}
                     >
-                      Copy to draft
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDraft(editing.fields)}
-                    >
-                      Reset
-                    </button>
-                  </div>
+                      {[
+                        "text",
+                        "part",
+                        "revision",
+                        "material",
+                        "scale",
+                        "units",
+                        "author",
+                        "date",
+                        "sheet",
+                        "drawing",
+                      ].map((k) => (
+                        <option key={k} value={k}>
+                          {k === "text" ? "Dimension or note" : cap(k)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {modal === "edit" && (
+                  <>
+                    <img
+                      alt="Original source region"
+                      src={"/api/crop/" + editing.id}
+                      style={{
+                        marginTop: 16,
+                        width: "100%",
+                        objectFit: "contain",
+                        maxHeight: 110,
+                        border: "1px solid #dce2e8",
+                      }}
+                    />
+                    <p>
+                      {editing.method === "Manual"
+                        ? "Manually marked on this sheet"
+                        : editing.method +
+                          " · Original value · " +
+                          Object.values(editing.original).join(" / ")}
+                    </p>
+                    {cloudRows[editing.id] && (
+                      <div className="proposal">
+                        <strong>Gemini suggestion · verify against crop</strong>
+                        <p>
+                          {Object.values(cloudRows[editing.id]).join(" / ")}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setDraft(cloudRows[editing.id])}
+                        >
+                          Copy to draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDraft(editing.fields)}
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
                 {Object.entries(editing.fields).map(([k, v]: any) => (
                   <label key={k}>
@@ -654,26 +871,38 @@ function App() {
                     />
                   </label>
                 ))}
-                <button
-                  type="button"
-                  disabled={reading}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "Send only the selected region to Gemini for transcription?",
-                      )
-                    ) {
-                      setReading(true);
-                      api("vision/" + editing.id, { method: "POST" })
-                        .then((r) => V(r.text))
-                        .catch(fail)
-                        .finally(() => setReading(false));
-                    }
-                  }}
-                >
-                  {reading ? "Reading crop…" : "Suggest from crop · cloud"}
-                </button>
-                {suggestion && <p>Unverified · {suggestion}</p>}
+                {modal === "edit" && services?.vision_configured === false && (
+                  <p>
+                    Set GEMINI_API_KEY in .env and refresh for optional cloud
+                    suggestions.
+                  </p>
+                )}
+                {modal === "edit" && services?.vision_configured && (
+                  <button
+                    type="button"
+                    disabled={reading}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Send only the selected region to Gemini for transcription?",
+                        )
+                      ) {
+                        setReading(true);
+                        api("vision/" + editing.id, { method: "POST" })
+                          .then((r) =>
+                            setSuggestion({ id: editing.id, text: r.text }),
+                          )
+                          .catch(fail)
+                          .finally(() => setReading(false));
+                      }
+                    }}
+                  >
+                    {reading ? "Reading crop…" : "Suggest from crop · cloud"}
+                  </button>
+                )}
+                {suggestion && suggestion.id === editing.id && (
+                  <p>Unverified · {suggestion.text}</p>
+                )}
                 <label>
                   Reviewer
                   <input
@@ -692,7 +921,7 @@ function App() {
                 </label>
                 <button className="primary" disabled={busy}>
                   <Check />
-                  Save correction
+                  {modal === "add" ? "Save observation" : "Save correction"}
                 </button>
               </>
             ) : modal === "import" ? (
@@ -780,7 +1009,7 @@ function App() {
         </div>
       )}
       {err && (
-        <button className="error" onClick={() => E("")}>
+        <button className="error" onClick={() => setError("")}>
           <AlertCircle />
           {err}
           <X />

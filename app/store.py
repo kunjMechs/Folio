@@ -49,7 +49,13 @@ def claim():
         return dict(r) | {"lease": lease}
 
 
+def valid_box(box):
+    return len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1
+
+
 def add(d, s, r, parent=None):
+    if not valid_box(r["box"]):
+        raise ValueError("Invalid evidence coordinates")
     v = json.dumps(r["fields"])
     i = d.execute(
         "insert into records(sheet,kind,box,original,fields,method,parent,flag) values(?,?,?,?,?,?,?,?)",
@@ -76,6 +82,25 @@ def part(d, i, f):
     )
 
 
+def relink(d, sheet):
+    """Resolve after all rows are available. Ambiguous parents stay unresolved."""
+    parts = d.execute(
+        "select p.record,p.item from parts p join records r on r.id=p.record where r.sheet=?",
+        (sheet,),
+    ).fetchall()
+    groups = {}
+    for rec, item in parts:
+        groups.setdefault(item, []).append(rec)
+    for rec, item in parts:
+        prefix = item.rpartition(".")[0]
+        ids = groups.get(prefix, []) if prefix else []
+        parent = ids[0] if len(ids) == 1 else None
+        d.execute(
+            "update records set parent=?,flag=max(flag,?) where id=?",
+            (parent, int(bool(prefix and not parent)), rec),
+        )
+
+
 def finish(job, rows, error=None):
     with db() as d:
         updated = d.execute(
@@ -90,15 +115,9 @@ def finish(job, rows, error=None):
         )
         if not updated.rowcount:
             return False
-        parents = {}
         for r in rows:
-            item = r["fields"].get("item", "")
-            pid = parents.get(item.rpartition(".")[0]) if "." in item else None
-            if "." in item and not pid:
-                r["flag"] = True
-            i = add(d, job["sheet"], r, pid)
-            if item:
-                parents[item] = i
+            add(d, job["sheet"], r)
+        relink(d, job["sheet"])
         return True
 
 

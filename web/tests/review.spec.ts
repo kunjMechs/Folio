@@ -64,3 +64,77 @@ test("confirm pairing and register translated overlay", async ({ page }) => {
   await page.getByText("Analyze drawings").click();
   await page.getByText("Confirm pair").click({ timeout: 6000 });
 });
+
+test("add missed evidence and reopen the source from history", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Import", { exact: true }).click();
+  await page.getByLabel("Project", { exact: true }).fill("Manual notes");
+  await page
+    .getByLabel("First revision")
+    .setInputFiles("../samples/Fixture-A.pdf");
+  await page.getByText("Analyze drawings").click();
+  await expect(page.getByText(/FP-120 · Vector/)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Add field" })
+    .click({ timeout: 2500 });
+  const paper = (await page.locator(".paper").boundingBox())!;
+  await page.mouse.move(
+    paper.x + paper.width * 0.87,
+    paper.y + paper.height * 0.116,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    paper.x + paper.width * 0.916,
+    paper.y + paper.height * 0.18,
+  );
+  await page.mouse.up();
+  await page.getByLabel("Text", { exact: true }).fill("Balloon 2");
+  await page.getByRole("button", { name: "Save observation" }).click();
+  await expect(page.getByText(/Balloon 2 · Manual/)).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.locator("article")).toContainText("Fixture-A.pdf · page 1");
+  await page.getByRole("button", { name: "View source" }).first().click();
+  await expect(page.getByAltText("Original source region")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("reject both revisions when the second input is invalid", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Import", { exact: true }).click();
+  await page.getByLabel("Project", { exact: true }).fill("Rejected pair");
+  await page
+    .getByLabel("First revision")
+    .setInputFiles("../samples/Fixture-A.pdf");
+  await page.getByLabel("Second revision (optional)").setInputFiles({
+    name: "empty.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.alloc(0),
+  });
+  await page.getByText("Analyze drawings").click();
+  await expect(page.getByText(/empty file/i)).toBeVisible({ timeout: 3000 });
+  expect(await (await page.request.get("/api/projects")).json()).not.toContain(
+    "Rejected pair",
+  );
+});
+
+test("clear setup guidance when OCR is unavailable", async ({ page }) => {
+  await page.route("**/api/health", (route) =>
+    route.fulfill({ json: { ocr: false, jobs: {}, vision_configured: false } }),
+  );
+  await page.goto("/");
+  await expect(page.getByText(/Install Tesseract/)).toBeVisible({
+    timeout: 2500,
+  });
+  await page.getByRole("button", { name: "BOM", exact: true }).click();
+  await page.getByText("Socket cap screw").first().click();
+  await expect(page.getByText(/Set GEMINI_API_KEY/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Save correction" }),
+  ).toBeEnabled();
+});

@@ -1,5 +1,4 @@
 import json
-import resource
 import sys
 import time
 from pathlib import Path
@@ -55,8 +54,6 @@ if __name__ == "__main__":
             ),
         )
     )
-    print(
-        "Peak RSS in platform units", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    )
+
     if any(failures):
         sys.exit(1)

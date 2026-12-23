@@ -1,6 +1,8 @@
 # Verification record
 
-Tests ran locally on Apple Silicon. The release was installed from the ZIP into a fresh directory with a space in its path. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 44 Python tests and three Chrome workflows. Two additional live tests require explicit opt-in.
+Tests ran locally on Apple Silicon. The release was installed from the ZIP into a fresh directory with a space in its path. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 64 Python tests and six Chrome workflows. Two additional live tests require explicit opt-in.
+
+The bundled viewer also launched with `uv run --frozen python folio.py` in a separate clean directory without Node modules or a key. Chrome loaded the default comparison and the region selection control. The standalone report rendered all 17 embedded source crops.
 
 ## Bundled samples
 
@@ -47,7 +49,14 @@ FOLIO_LIVE=1 npm --prefix web test -- live.spec.ts
 FOLIO_TABLE_LIVE=1 npm --prefix web test -- live.spec.ts
 ```
 
-Both Chrome tests passed with `gemini-4-hydrogen` using generateContent. The [synthetic crop](docs/vision.png) returned Ø12 ±0.05. A separate text probe to the Interactions endpoint returned HTTP 503 during high demand. The application uses generateContent for both image workflows. Results and availability can vary.
+Both Chrome tests passed in the earlier live verification with `gemini-4-hydrogen` using generateContent. The [synthetic crop](docs/vision.png) returned Ø12 ±0.05. A separate text probe to the Interactions endpoint returned HTTP 503 during high demand. The application uses generateContent for both image workflows. Results and availability can vary.
+
+## Additional regression checks
+
+- Cropped vector PDFs at 0°, 90°, 180° and 270° preserved all four parts rows and the tolerance. A separate test covers pre-rotated CAD text.
+- A generated 7200 × 3100 raster previously produced a duplicate partial word at a tile boundary. The test now requires exactly one intact revision label and its value.
+- On both the native and scanned pairs, every seeded geometry change matched its expected type and region with intersection over union of at least 0.5. The moved feature must match both locations. Each pair has exactly four events and no extras. The same threshold applies to the screw row and tolerance boxes on both revisions. This small controlled test cannot establish localization quality on industrial drawings.
+- Integration tests reject partial pairs, invalid evidence coordinates, duplicate annotations, blank reviewers and unchanged edits. They check out-of-order and ambiguous BOM parents. The browser suite covers manually adding a missed field, refreshing, and reopening the original crop. It also tests missing OCR setup guidance with a simulated service response.
 
 ## Evidence by requirement
 
@@ -61,4 +70,4 @@ Both Chrome tests passed with `gemini-4-hydrogen` using generateContent. The [sy
 
 The mechanical data was created specifically for Folio. The 120 × 60 × 10 mm plate solids were generated with FreeCAD 26.3 using tools/cad.py. Their bores were inspected in the source geometry and STEP bounds checked on import. The locator center shifts from x = 80 to 88 mm. The drawings were authored separately with tools/make_samples.py. Tolerances, names and BOM entries are illustrative. tools/heldout.py generates the portrait layout. The model alone cannot validate a printed tolerance.
 
-Public experiment: [FloorPlanCAD, Voxel51 distribution](https://huggingface.co/datasets/Voxel51/FloorPlanCAD), data/0000-0009.png, Fan et al. The card and metadata differ on licensing. Source and derivative are excluded from the archive. After confirming permission for your use, run `uv run python tools/public_sample.py` to fetch a hash-checked local copy and add a rectangle at (480, 480)–(540, 525). The local run identified one added region and no other changes. This tests geometry only.
+Public experiment: [FloorPlanCAD, Voxel51 distribution](https://huggingface.co/datasets/Voxel51/FloorPlanCAD), data/0000-0009.png, Fan et al. The card and metadata differ on licensing. Source and derivative are excluded from the archive. After confirming permission for your use, run `uv run python tools/public_sample.py` to fetch a hash-checked local copy and add a rectangle at (480, 480)–(540, 525). The script imports the two PNGs into a temporary database, runs both extraction jobs and checks the JSON export. The local run found the added region at [0.474, 0.474, 0.547, 0.532] and zero record changes. Two one-sided OCR detections appeared on identical pixels and remain separately reviewable. This controlled edit tests a specific region, without establishing accuracy on other floor plans.

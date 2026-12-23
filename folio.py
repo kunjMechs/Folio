@@ -1,0 +1,51 @@
+"""Serve the release UI and supervise a local sheet worker."""
+
+import logging
+import os
+import threading
+from pathlib import Path
+
+import uvicorn
+
+from app import store, worker
+
+log = logging.getLogger("uvicorn.error")
+
+
+def process_queue(stop):
+    while not stop.is_set():
+        try:
+            if not worker.step():
+                stop.wait(0.5)
+        except Exception:
+            log.exception("Worker unavailable. Retrying in five seconds.")
+            stop.wait(5)
+
+
+def main():
+    if not Path("web/dist/index.html").is_file():
+        raise SystemExit(
+            "Missing web build. Run npm --prefix web ci and npm --prefix web run build."
+        )
+    from app.api import app, health
+
+    store.init()
+    if not health()["ocr"]:
+        print(
+            "Tesseract English data unavailable. Vector examples work. Install Tesseract for scans.",
+            flush=True,
+        )
+    stop = threading.Event()
+    runner = threading.Thread(target=process_queue, args=(stop,), daemon=True)
+    runner.start()
+    try:
+        uvicorn.run(
+            app, host="127.0.0.1", port=int(os.getenv("PORT", "8042")), access_log=False
+        )
+    finally:
+        stop.set()
+        runner.join(timeout=3)
+
+
+if __name__ == "__main__":
+    main()

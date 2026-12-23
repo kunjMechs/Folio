@@ -26,8 +26,9 @@ def serialized(fn):
 @serialized
 def inspect(path):
     if path.suffix == ".pdf":
-        if not path.read_bytes()[:5] == b"%PDF-":
-            raise ValueError("Invalid PDF")
+        with path.open("rb") as stream:
+            if stream.read(5) != b"%PDF-":
+                raise ValueError("Invalid PDF")
         with fitz.open(path) as d:
             if d.needs_pass or not 1 <= len(d) <= 50:
                 raise ValueError("Expected 1–50 unencrypted sheets")

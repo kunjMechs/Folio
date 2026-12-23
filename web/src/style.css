@@ -544,3 +544,69 @@ button:disabled {
   opacity: 0.62;
   cursor: progress;
 }
+.region-pick {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+.region-pick span {
+  position: absolute;
+  background: #00847125;
+  border: 2px solid var(--teal);
+  pointer-events: none;
+}
+.source {
+  color: #00665d;
+  background: var(--soft);
+  font-size: 12px;
+  font-weight: 630;
+}
+.source[aria-pressed="true"] {
+  background: #00665d;
+  color: white;
+}
+form select {
+  display: block;
+  width: 100%;
+  border: 1px solid #bcc8d3;
+  padding: 10px;
+  border-radius: 7px;
+  margin-top: 5px;
+}
+:focus-visible {
+  outline: 2px solid #087bc2;
+  outline-offset: 2px;
+}
+footer select {
+  min-width: 0;
+  max-width: 42%;
+  text-overflow: ellipsis;
+}
+.row div {
+  min-width: 0;
+}
+article,
+form p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 550px) {
+  header select {
+    min-width: 0;
+  }
+  footer .status {
+    display: none;
+  }
+  footer {
+    gap: 2px;
+  }
+  .file select {
+    max-width: 27vw;
+  }
+  .toolbar {
+    height: auto;
+  }
+  .seg {
+    flex-shrink: 0;
+  }
+}
