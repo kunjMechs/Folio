@@ -1,11 +1,12 @@
 """Run with the FreeCAD bundled Python. Inputs and outputs are local files."""
 
-import json
-import sys
-from pathlib import Path
-
+# isort: off
+# FreeCAD initializes the Python global namespace on import.
 import FreeCAD as cad
 import Part
+import json
+import sys
+import pathlib
 
 V = cad.Vector
 
@@ -35,7 +36,7 @@ def inspect(path):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:
-        Path(sys.argv[2]).write_text(json.dumps(inspect(sys.argv[1])))
+        pathlib.Path(sys.argv[2]).write_text(json.dumps(inspect(sys.argv[1])))
     else:
         for b in (0, 1):
             s = build(b)

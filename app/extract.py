@@ -30,7 +30,7 @@ def ocr(a, psm=6):
     out = []
     for line in r.stdout.decode().splitlines()[1:]:
         cols = line.split("\t", 11)
-        if len(cols) != 12 or not cols[11].strip() or cols[11] == "|":
+        if len(cols) != 12 or not cols[11].strip() or cols[11] in ("|", ";"):
             continue
         x, y, w, h = map(int, cols[6:10])
         out.append((x, y, x + w, y + h, cols[11]))
@@ -53,7 +53,7 @@ def scan(im, region):
 
             found = (
                 store.cached(
-                    "ocr2-"
+                    "ocr3-"
                     + hashlib.sha256(
                         tile.tobytes() + str(tile.shape).encode()
                     ).hexdigest(),

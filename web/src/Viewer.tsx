@@ -1,6 +1,14 @@
 import { useEffect, useState, useRef } from "react";
 import { Minus, Plus, Scan, Eye, EyeOff } from "lucide-react";
-export function Viewer({ a, b, mode, marks, selected, onPick }: any) {
+export function Viewer({
+  a,
+  b,
+  mode,
+  offset = [0, 0],
+  marks,
+  selected,
+  onPick,
+}: any) {
   const el = useRef<HTMLDivElement>(null),
     drag = useRef<any>(null);
   const [[W, H], size] = useState([800, 600]),
@@ -92,14 +100,27 @@ export function Viewer({ a, b, mode, marks, selected, onPick }: any) {
           {tiles}
           {mode === "Overlay" && a && (
             <img
-              style={{ opacity: 0.38, mixBlendMode: "multiply" }}
+              style={{
+                transform:
+                  "translate(" +
+                  offset[0] * 100 +
+                  "%," +
+                  offset[1] * 100 +
+                  "%)",
+                opacity: 0.38,
+                mixBlendMode: "multiply",
+              }}
               src={"/api/image/" + a.id}
               alt="Earlier revision"
             />
           )}
           {visible &&
             marks.map((m: any, i: number) => {
-              const r = m[key] || (!split && m.type === "Removed" ? m.a : null);
+              const r =
+                m[key] ||
+                (mode === "Overlay" && m.a
+                  ? m.a.map((n: number, i: number) => n + offset[i % 2])
+                  : null);
               if (!r) return null;
               return (
                 <button

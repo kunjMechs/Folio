@@ -114,13 +114,31 @@ function App() {
       C[0];
   const current = mode === "A" ? a : b;
   const single = !a;
-  const ready = a?.state === "done" && b?.state === "done";
+  const part = (s: any) =>
+    s?.records.find((r: any) => r.fields.part)?.fields.part;
+  const [confirmation, confirmPair] = useState("");
+  const pairKey = [project, a?.id, b?.id, history.length].join(":");
+  const verified = confirmation === pairKey;
+  const uncertain = !!(
+    a &&
+    b &&
+    (!part(a) ||
+      part(a) !== part(b) ||
+      !sheetName(a) ||
+      sheetName(a) !== sheetName(b) ||
+      [A, C].some(
+        (group) =>
+          group.filter((s: any) => sheetName(s) === sheetName(a)).length !== 1,
+      ))
+  );
+  const blocked = uncertain && !verified;
+  const ready = !blocked && a?.state === "done" && b?.state === "done";
   useEffect(() => {
     let active = true;
     S(null);
     F(null);
     if (ready)
-      api("compare/" + a.id + "/" + b.id)
+      api("compare/" + a.id + "/" + b.id + "?confirmed=" + verified)
         .then((d) => {
           if (active) F(d);
         })
@@ -128,7 +146,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [a?.id, b?.id, ready, history.length]);
+  }, [a?.id, b?.id, ready, history.length, verified]);
   const activeTab = single && tab === "Changes" ? "Fields" : tab;
   const records = current?.records || [];
   const marks = useMemo(() => {
@@ -225,8 +243,7 @@ function App() {
     }
   }
   const number = (n: number) => String(n).padStart(2, "0");
-  const part = (s: any) =>
-    s?.records.find((r: any) => r.fields.part)?.fields.part;
+
   return (
     <>
       <header>
@@ -315,22 +332,20 @@ function App() {
               </div>
             )}
           </div>
-          {part(a) && part(b) && part(a) !== part(b) && (
+          {blocked && !pending && (
             <div className="warn">
-              Different part numbers. Verify pairing before relying on changes.
-            </div>
-          )}
-          {a && b && (!sheetName(a) || sheetName(a) !== sheetName(b)) && (
-            <div className="warn">
-              Check sheet pairing below. Sheet identifiers differ or are
-              missing.
+              Check the part and sheet IDs. They differ, repeat or are missing.{" "}
+              <button onClick={() => confirmPair(pairKey)}>Confirm pair</button>
             </div>
           )}
           {current ? (
             <Viewer
               a={a}
               b={b}
-              mode={single ? "B" : mode}
+              mode={
+                single ? "B" : blocked && mode === "Overlay" ? "Split" : mode
+              }
+              offset={diff?.offset}
               marks={marks}
               selected={sel}
               onPick={pick}
@@ -651,30 +666,36 @@ function App() {
               <>
                 <h2>Export review</h2>
                 <p>Includes unverified findings and saved corrections.</p>
-                {["json", "csv", "html"].map((fmt) => (
-                  <a
-                    key={fmt}
-                    href={
-                      "/api/export/" +
-                      encodeURIComponent(project) +
-                      "/" +
-                      fmt +
-                      "?a=" +
-                      (a?.id || 0) +
-                      "&b=" +
-                      (b?.id || 0)
-                    }
-                    download
-                  >
-                    <Download />
-                    {fmt === "csv"
-                      ? "Bill of materials"
-                      : fmt === "html"
-                        ? "Current comparison"
-                        : "Project and audit log"}{" "}
-                    · {fmt.toUpperCase()}
-                  </a>
-                ))}
+                {blocked ? (
+                  <p>Confirm the selected pair before exporting.</p>
+                ) : (
+                  ["json", "csv", "html"].map((fmt) => (
+                    <a
+                      key={fmt}
+                      href={
+                        "/api/export/" +
+                        encodeURIComponent(project) +
+                        "/" +
+                        fmt +
+                        "?a=" +
+                        (a?.id || 0) +
+                        "&b=" +
+                        (b?.id || 0) +
+                        "&confirmed=" +
+                        verified
+                      }
+                      download
+                    >
+                      <Download />
+                      {fmt === "csv"
+                        ? "Bill of materials"
+                        : fmt === "html"
+                          ? "Current comparison"
+                          : "Project and audit log"}{" "}
+                      · {fmt.toUpperCase()}
+                    </a>
+                  ))
+                )}
               </>
             ) : (
               <React.Suspense fallback="Loading…">

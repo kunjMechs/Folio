@@ -186,6 +186,21 @@ def edit(i: int, e: Edit):
         )
         if row["kind"] == "bom":
             store.part(d, i, e.fields)
+            parts = d.execute(
+                "select p.record,p.item from parts p join records r on r.id=p.record where r.sheet=?",
+                (row["sheet"],),
+            ).fetchall()
+            groups = {}
+            for rec, item in parts:
+                groups.setdefault(item, []).append(rec)
+            for rec, item in parts:
+                prefix = item.rpartition(".")[0]
+                ids = groups.get(prefix, []) if prefix else []
+                parent = ids[0] if len(ids) == 1 else None
+                d.execute(
+                    "update records set parent=?,flag=max(flag,?) where id=?",
+                    (parent, int(bool(prefix and not parent)), rec),
+                )
         d.execute(
             "insert into history(record,old,new,reviewer,reason) values(?,?,?,?,?)",
             (i, row["fields"], new, e.reviewer, e.reason),
@@ -194,7 +209,7 @@ def edit(i: int, e: Edit):
 
 
 @app.get("/api/compare/{a}/{b}")
-def diff(a: int, b: int):
+def diff(a: int, b: int, confirmed: bool = False):
     x, y = sheet(a), sheet(b)
     with store.db() as d:
         left, right = [store.records(d, i) for i in (a, b)]
@@ -207,7 +222,29 @@ def diff(a: int, b: int):
             "Sheets not ready",
             409,
         )
-    key = f"diff2:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
+        if not confirmed:
+
+            def identity(s, rows):
+                fields = {
+                    k: v
+                    for r in rows
+                    if r["kind"] == "title"
+                    for k, v in r["fields"].items()
+                }
+                label = fields.get("sheet")
+                count = d.execute(
+                    "select count(*) from records r join sheets s on s.id=r.sheet where s.revision=? and json_extract(r.fields,'$.sheet')=?",
+                    (s["revision"], label),
+                ).fetchone()[0]
+                return fields.get("part"), label, count
+
+            first = identity(x, left)
+            require(
+                first == identity(y, right) and all(first[:2]) and first[2] == 1,
+                "Verify part and sheet identifiers and confirm the pair.",
+                409,
+            )
+    key = f"diff4:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
     return store.cached(
         key,
         lambda: compare.visual(
@@ -328,7 +365,7 @@ def model(file: UploadFile):
 
 
 @app.get("/api/export/{project}/{fmt}")
-def export(project: str, fmt: str, a: int = 0, b: int = 0):
+def export(project: str, fmt: str, a: int = 0, b: int = 0, confirmed: bool = False):
     data = project_data(project)
     sheets = {s["id"]: s for s in data["sheets"]}
     require(sheets and (not a or a in sheets) and (not b or b in sheets))
@@ -340,7 +377,7 @@ def export(project: str, fmt: str, a: int = 0, b: int = 0):
     )
     data["status"] = state
     if a and b and sheets[a]["state"] == sheets[b]["state"] == "done":
-        data["comparison"] = diff(a, b)
+        data["comparison"] = diff(a, b, confirmed)
     if fmt == "json":
         content = json.dumps(data, indent=2, ensure_ascii=False)
         mime = "application/json"

@@ -13,10 +13,10 @@ Tested locally on Apple Silicon. Inputs are identified by samples/manifest.json.
 ## Evidence by requirement
 
 - R01–R04. Native, JPEG, PNG and mixed samples exercised. The rotated native tolerance passes. General rotated scans, dense symbols, split rows and maximum-size packages remain unverified.
-- R05–R06. In the clean pair the visual engine reports one move, one removal and two additions. On the translation control it reports zero. Chrome displays six field differences on the plan sheet. Other shapes and scans can produce false matches.
+- R05–R06. In the clean pair the visual engine reports one move, one removal and two additions. The translated scan produces zero visual and zero structured changes. Tests exercise mismatched sheet confirmation, nested item edits and assembly-scoped matching. Chrome displays six field differences on the plan sheet. Other shapes and scans can produce false matches.
 - R07–R08. Chrome tests load image tiles, save an edit, reload history, import a single file and request an optional model preview. API tests reject stale edits and return a source PNG. Manual overlay inspection supplements these tests. No general box-overlap score is claimed.
 - R09–R10. A simulated 429 waits for the indicated delay before a successful reply. Lease expiry is simulated in SQLite and stale completion is rejected. Live Gemini, a physical crash during OCR, and prolonged outage tests remain unverified.
-- R11–R12. Normalized coordinates are checked on clean plan records. Export and packaging tests cover partial labels and private-file exclusions. Separate clean installation is needed after dependencies change.
+- R11–R12. Normalized coordinates are checked on clean plan records. Export and packaging tests cover partial labels and private-file exclusions. Repeat the clean installation after dependency changes.
 
 ## Provenance
 

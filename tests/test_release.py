@@ -1,4 +1,5 @@
-from test_import import upload, worker
+from test_import import upload, client as client
+from app import worker
 
 
 def test_reports(client):

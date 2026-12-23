@@ -38,12 +38,6 @@ def visual(a, b, ignore):
     if abs(y.shape[1] / y.shape[0] * h / w - 1) > 0.06:
         return fail
     y = cv.resize(y, (w, h))
-    for l, t, r, v in ignore:
-        for im in [x, y]:
-            im[
-                max(0, int(t * h) - 3) : int(v * h) + 3,
-                max(0, int(l * w) - 3) : int(r * w) + 3,
-            ] = 255
     (dx, dy), score = cv.phaseCorrelate(x.astype("float32"), y.astype("float32"))
     if np.array_equal(x, y):
         return dict(regions=[], aligned=True)
@@ -53,6 +47,12 @@ def visual(a, b, ignore):
     z = cv.warpAffine(
         y, np.float32([[1, 0, -dx], [0, 1, -dy]]), (w, h), borderValue=255
     )
+    for l, t, r, v in ignore:
+        for im in [x, z]:
+            im[
+                max(0, int(t * h) - 3) : int(v * h) + 3,
+                max(0, int(l * w) - 3) : int(r * w) + 3,
+            ] = 255
     x = (x < 170).astype("uint8")
     z = (z < 170).astype("uint8")
 
@@ -125,6 +125,8 @@ def semantic(left, right):
         if kind == "title":
             opts = [r for r in opts if r["fields"].keys() == f.keys()]
         if kind == "bom":
+            scope = f["item"].rpartition(".")[0]
+            opts = [r for r in opts if r["fields"]["item"].rpartition(".")[0] == scope]
             byname = [
                 r
                 for r in opts
