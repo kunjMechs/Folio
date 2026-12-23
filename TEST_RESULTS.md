@@ -1,10 +1,16 @@
 # Verification record
 
-Tests ran locally on Apple Silicon. The release was installed from the ZIP into a fresh directory with a space in its path. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 67 Python tests and six Chrome workflows. Two additional live tests require explicit opt-in.
+Tests ran locally on Apple Silicon. The release was installed from the ZIP into a fresh directory with a space in its path. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 67 Python tests and ten Chrome workflows. Two additional live tests require explicit opt-in.
 
 Database tests ran on PostgreSQL 17.10. Four concurrent workers claimed two sheets exactly once each. A locked first job allowed a worker to claim the second sheet. A nonnumeric corrected quantity retained its text and set the numeric parts column to null. Browser and API tests use isolated schemas.
 
 The bundled viewer also launched with `uv run --frozen python folio.py` in a separate clean directory without Node modules or a key. Chrome loaded the default comparison and the region selection control. The standalone report rendered all 17 embedded source crops.
+
+## Interface checks
+
+Four additional Chrome workflows cover stable numbering and keyboard navigation, small screens and dialogs, source comparison through to the correction form, and overlay opacity, zoom reset and focus restoration. The automated suite skips provider calls unless explicitly enabled.
+
+During the interface review, a Chrome layout check covered 14 viewport sizes from 320 to 1920 pixels wide. The sample at fit zoom had no measured horizontal overflow in its main controls and no overlap between the drawing and its floating controls. An axe-core 4.14.1 scan reported zero violations in 11 tested states including the initial comparison, import, export, STEP, the four inspector tabs, split view, paper view and a compact viewport. These checks do not establish full accessibility or physical device compatibility.
 
 ## Bundled samples
 
@@ -51,7 +57,7 @@ FOLIO_LIVE=1 npm --prefix web test -- live.spec.ts
 FOLIO_TABLE_LIVE=1 npm --prefix web test -- live.spec.ts
 ```
 
-Both Chrome tests passed in the earlier live verification with `gemini-4-hydrogen` using generateContent. The [synthetic crop](docs/vision.png) returned Ø12 ±0.05. A separate text probe to the Interactions endpoint returned HTTP 503 during high demand. The application uses generateContent for both image workflows. Results and availability can vary.
+Both Chrome tests passed in the earlier live verification with `gemini-4-hydrogen` using generateContent. The synthetic scan crop returned Ø12 ±0.05. A separate text probe to the Interactions endpoint returned HTTP 503 during high demand. The application uses generateContent for both image workflows. Results and availability can vary.
 
 ## Additional regression checks
 

@@ -2,6 +2,21 @@ import React, { useState, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Layers,
+  FolderOpen,
+  ChevronDown,
+  ChevronLeft,
+  Maximize,
+  Minimize,
+  Search,
+  History,
+  TableProperties,
+  FileSearch,
+  GitCompare,
+  ArrowUp,
+  ArrowDown,
+  FileUp,
+  CircleCheck,
+  Sparkles,
   Upload,
   Download,
   ArrowRight,
@@ -38,7 +53,121 @@ async function api(path: string, opt?: RequestInit) {
 const sheetName = (s: any) =>
   s?.records.find((r: any) => r.fields.sheet)?.fields.sheet;
 const blank = { sheets: [], revisions: [], history: [] };
+function RevisionInput({ second = false }: { second?: boolean }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const label = second ? "Second revision (optional)" : "First revision";
+  return (
+    <div className="upload">
+      <label>
+        {label}
+        <span>
+          <FileUp />
+          <strong>
+            {files.length
+              ? files.map((f) => f.name).join(", ")
+              : "Drop files or browse"}
+          </strong>
+          {files.length > 0 && (
+            <small>{files.length} selected · Choose again to replace</small>
+          )}
+          <input
+            type="file"
+            name={second ? "second" : "first"}
+            aria-label={label}
+            required={!second}
+            accept=".pdf,.jpg,.jpeg,.png"
+            multiple
+            onChange={(e) => setFiles(Array.from(e.target.files || []))}
+          />
+        </span>
+      </label>
+      {files.length > 0 && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            const field =
+              e.currentTarget.parentElement!.querySelector("input")!;
+            field.value = "";
+            setFiles([]);
+          }}
+        >
+          Clear files
+        </button>
+      )}
+    </div>
+  );
+}
+function Detail({ box, sheet, large = false }: any) {
+  const [l, t, r, b] = box;
+  const x = (l + r) / 2,
+    y = (t + b) / 2;
+  const width =
+    100 /
+    Math.max(
+      0.03,
+      (r - l) * (large ? 1.16 : 1.65),
+      (((b - t) * sheet.h) / sheet.w) * (large ? 2.75 : 2),
+    );
+  return (
+    <span className="thumb">
+      <img
+        loading={large ? "eager" : "lazy"}
+        alt=""
+        src={"/api/image/" + sheet.id + (large ? "?width=2000" : "?width=1200")}
+        style={{
+          width: width + "%",
+          transform: "translate(" + -100 * x + "%," + -100 * y + "%)",
+        }}
+      />
+    </span>
+  );
+}
+// Show both revisions at the same site for geometry. Record boxes follow their own text.
+function Evidence({ m, a, b, offset = [0, 0], onReview }: any) {
+  const translated = (box: number[], direction: number) =>
+    box.map((v, i) => v + direction * offset[i % 2]);
+  const original = m.a || translated(m.b, -1);
+  const revised = m.b || translated(m.a, 1);
+  const second = translated(revised, -1);
+  const bounds = original.map((v: number, i: number) =>
+    i < 2 ? Math.min(v, second[i]) : Math.max(v, second[i]),
+  );
+  const cols = m.field ? [m.a, m.b] : [bounds, translated(bounds, 1)];
+  return (
+    <div
+      role="region"
+      aria-label="Source comparison"
+      className={"evidence" + (m.kind === "bom" ? " parts" : "")}
+    >
+      {[a, b].map((sheet, index) => (
+        <div key={sheet.id}>
+          <span>
+            {index ? "B" : "A"} · Page {sheet.page + 1}
+          </span>
+          {cols[index] ? (
+            <Detail box={cols[index]} sheet={sheet} large />
+          ) : (
+            <small>No matching record</small>
+          )}
+        </div>
+      ))}
+      {m.record && (
+        <button onClick={() => onReview(m.record)}>
+          <Pencil /> Review source
+        </button>
+      )}
+    </div>
+  );
+}
 function App() {
+  const originRef = React.useRef<HTMLElement | null>(null);
+  const rememberFocus = (e: React.FocusEvent) => {
+    originRef.current = e.target as HTMLElement;
+  };
+  const [filter, setFilter] = useState("All changes");
+  const [focus, setFocus] = useState(false);
+  const [blue, setBlue] = useState(true);
   const [suggestion, setSuggestion] = useState<{
     id: number;
     text: string;
@@ -80,6 +209,9 @@ function App() {
   };
   function open(p: string) {
     localStorage.project = p;
+    setFocus(false);
+    setFilter("All changes");
+    setBlue(/^Fixture plate( [0-9]{8})?$/.test(p));
     setData(blank);
     setMode("Overlay");
     setTab("Changes");
@@ -164,6 +296,7 @@ function App() {
   useEffect(() => {
     let active = true;
     setSelected(null);
+    setFilter("All changes");
     setDiff(null);
     if (ready)
       api("compare/" + a.id + "/" + b.id + "?confirmed=" + verified)
@@ -190,6 +323,7 @@ function App() {
           );
           return {
             ...r,
+            record: row,
             label:
               row?.fields.name ||
               ({ text: "Callout", qty: "Quantity" } as any)[r.field] ||
@@ -205,14 +339,25 @@ function App() {
       )
       .map((r: any) => ({
         r,
-        label: r.fields.name || cap(Object.keys(r.fields)[0]),
+        label:
+          r.fields.name ||
+          (r.kind === "callout" ? "Callout" : cap(Object.keys(r.fields)[0])),
         [mode === "A" ? "a" : "b"]: r.box,
       }));
-  }, [diff, activeTab, current, mode]);
+  }, [
+    diff,
+    activeTab,
+    activeTab === "Changes" ? null : current,
+    activeTab === "Changes" ? null : mode,
+  ]);
   useEffect(() => setMarking(false), [current?.id, activeTab]);
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key === "Escape" && !busy) {
+        if (!modal && !marking) {
+          if (focus) setFocus(false);
+          else setSelected(null);
+        }
         setModal("");
         setMarking(false);
         setError("");
@@ -220,7 +365,7 @@ function App() {
     }
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [busy]);
+  }, [busy, modal, marking, focus]);
   function addRegion(box: number[]) {
     setMarking(false);
     const bom = activeTab === "BOM";
@@ -237,19 +382,23 @@ function App() {
     setSuggestion(null);
     setModal("add");
   }
+  function review(record: any) {
+    setDraft(record.fields);
+    setEditing(record);
+    setSuggestion(null);
+    setModal("edit");
+  }
   function pick(m: any) {
-    setSelected(sel === m ? null : m);
+    setSelected(sel === m && !m.r ? null : m);
     if (m.r) {
-      setDraft(m.r.fields);
-      setEditing(m.r);
-      setSuggestion(null);
-      setModal("edit");
+      review(m.r);
     } else if (mode === "A" && !m.a) setMode("B");
     else if (mode === "B" && !m.b) setMode("A");
   }
   function tabs(t: string) {
     setSelected(null);
     setTab(t);
+    setFilter("All changes");
     setQuery("");
   }
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -314,94 +463,244 @@ function App() {
   }
   const number = (n: number) => String(n).padStart(2, "0");
 
+  const group = single ? C : A;
+  const indices = useMemo(
+    () => new Map<any, number>(marks.map((m: any, i: number) => [m, i])),
+    [marks],
+  );
+  const shown = marks.filter((m: any) =>
+    activeTab === "Changes"
+      ? filter === "All changes" ||
+        (filter === "Records" ? !!m.field : !m.field)
+      : JSON.stringify(m.r.fields)
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+  );
+  const actualMode = single
+    ? "B"
+    : (blocked || diff?.aligned === false) && mode === "Overlay"
+      ? "Split"
+      : mode;
+  const step = (by: number) => {
+    if (!shown.length) return;
+    const index = shown.indexOf(sel);
+    const initial = by > 0 ? 0 : shown.length - 1;
+    const next =
+      shown[index < 0 ? initial : (index + by + shown.length) % shown.length];
+    if (next !== sel) pick(next);
+  };
+  useEffect(() => {
+    if (!modal) return;
+    const origin = originRef.current;
+    const form = document.querySelector<HTMLFormElement>("form")!;
+    form.focus();
+    const trap = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const items = Array.from(
+        form.querySelectorAll<HTMLElement>(
+          "button:enabled, input:enabled, select:enabled,a[href]",
+        ),
+      );
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      if (
+        !items.length ||
+        i === -1 ||
+        (e.shiftKey ? i === 0 : i === items.length - 1)
+      ) {
+        e.preventDefault();
+        (e.shiftKey ? items.at(-1) : items[0])?.focus();
+      }
+    };
+    window.addEventListener("keydown", trap);
+    return () => {
+      window.removeEventListener("keydown", trap);
+      origin?.focus({ preventScroll: true });
+      setError("");
+    };
+  }, [modal]);
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (
+        modal ||
+        activeTab !== "Changes" ||
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName)
+      )
+        return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        step(e.key === "ArrowDown" ? 1 : -1);
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+  useEffect(() => {
+    if (sel)
+      document
+        .querySelector(".evidence, .row.selected:not(:has(+ .evidence))")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+  useEffect(() => {
+    document.querySelector(".scroll")?.scrollTo(0, 0);
+  }, [activeTab, pairKey, filter]);
+  function page(index: number) {
+    setSheetIndex(index);
+    setOtherSheet(0);
+  }
   return (
     <>
-      <header>
-        <div className="logo">
-          <Layers />
+      <header onFocusCapture={rememberFocus} inert={!!modal}>
+        <h1 className="logo">
+          <svg viewBox="0 0 36 36" aria-hidden="true" fill="currentColor">
+            <path d="M2 8 14 1h21L23 8z" />
+            <path d="M2 11h22v7H10v12l-8 5z" />
+            <path fill="#77a1ff" d="m27 11 8-5v7l-8 5zM13 21h11l-11 7z" />
+          </svg>
           Folio
-        </div>
-        <ChevronRight />
-        <select
-          aria-label="Projects"
-          value={project}
-          onChange={(e) => open(e.target.value)}
-        >
-          {list.map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>
+        </h1>
+        <label className="picker project">
+          <FolderOpen />
+          <select
+            aria-label="Projects"
+            value={project}
+            onChange={(e) => open(e.target.value)}
+          >
+            {list.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <ChevronDown />
+        </label>
         <div className="push" />
-        <button aria-label="STEP" onClick={() => setModal("model")}>
-          <Box /> <span>STEP</span>
+        {services && (
+          <span
+            className="status"
+            title="Drawing files and review data are stored locally"
+          >
+            Local workspace
+          </span>
+        )}
+        <button
+          aria-label="STEP"
+          title="Inspect a STEP model"
+          onClick={() => setModal("model")}
+        >
+          <Box />
+          <span>STEP</span>
         </button>
-        <button aria-label="Export" onClick={() => setModal("export")}>
-          <Download /> <span>Export</span>
+        <button
+          className="outline"
+          aria-label="Export"
+          title="Export review"
+          disabled={!current || !!pending}
+          onClick={() => setModal("export")}
+        >
+          <Download />
+          <span>Export</span>
         </button>
-        <button className="primary" onClick={() => setModal("import")}>
+        <button
+          className="primary"
+          aria-label="Import"
+          title="Import drawings"
+          onClick={() => setModal("import")}
+        >
           <Upload />
-          Import
+          <span>Import</span>
         </button>
       </header>
-      <main>
-        <section>
+      <main
+        onFocusCapture={rememberFocus}
+        inert={!!modal}
+        className={focus ? "focus" : ""}
+      >
+        <section aria-label="Drawing viewer">
           <div className="toolbar">
-            {[left, right].map((id, i) =>
-              !id ? null : (
-                <React.Fragment key={i}>
-                  {i === 1 && !single && <ArrowRight />}
-                  <label className="file">
-                    <b>{i ? "B" : "A"}</b>
-                    <select
-                      aria-label={"Revision " + (i ? "B" : "A")}
-                      value={id}
-                      onChange={(e) => {
-                        setPair(
-                          i
-                            ? [left, +e.target.value]
-                            : [+e.target.value, right],
-                        );
-                        setSheetIndex(0);
-                        setOtherSheet(0);
-                      }}
+            <div className="revisions">
+              {[left, right].map((id, i) =>
+                !id ? null : (
+                  <React.Fragment key={i}>
+                    {i === 1 && !single && <ArrowRight />}
+                    <label
+                      className="picker file"
+                      title={revisions.find((r: any) => r.id === id)?.name}
                     >
-                      {revisions.map((r: any) => (
-                        <option
-                          key={r.id}
-                          value={r.id}
-                          disabled={r.id === (i ? left : right)}
-                        >
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </React.Fragment>
-              ),
-            )}
-            <div className="push" />
+                      <b>{i ? "B" : "A"}</b>
+                      <select
+                        aria-label={"Revision " + (i ? "B" : "A")}
+                        value={id}
+                        onChange={(e) => {
+                          setPair(
+                            i
+                              ? [left, +e.target.value]
+                              : [+e.target.value, right],
+                          );
+                          setSheetIndex(0);
+                          setOtherSheet(0);
+                        }}
+                      >
+                        {revisions.map((r: any) => (
+                          <option
+                            key={r.id}
+                            value={r.id}
+                            disabled={r.id === (i ? left : right)}
+                          >
+                            {r.name}
+                            {revisions.some(
+                              (x: any) => x.id !== r.id && x.name === r.name,
+                            )
+                              ? " · #" + r.id
+                              : ""}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown />
+                    </label>
+                  </React.Fragment>
+                ),
+              )}
+            </div>
             {!single && (
               <div className="seg">
-                {["A", "B", "Split", "Overlay"].map((t) => (
+                {["Overlay", "Split", "A", "B"].map((t) => (
                   <button
                     key={t}
-                    className={mode === t ? "active" : ""}
+                    disabled={
+                      t === "Overlay" && (blocked || diff?.aligned === false)
+                    }
+                    aria-pressed={actualMode === t}
+                    title={t.length === 1 ? "Revision " + t + " only" : t}
                     onClick={() => {
                       setMarking(false);
                       setMode(t);
-                      setSelected(null);
+                      if (
+                        activeTab !== "Changes" ||
+                        (t === "A" && !sel?.a) ||
+                        (t === "B" && !sel?.b)
+                      )
+                        setSelected(null);
                     }}
                   >
-                    {t === "Split" ? (
-                      <Columns2 />
-                    ) : t === "Overlay" ? (
+                    {t === "Overlay" ? (
                       <Layers />
+                    ) : t === "Split" ? (
+                      <Columns2 />
                     ) : null}
                     {t}
                   </button>
                 ))}
               </div>
             )}
+            <button
+              className="icon focusbtn"
+              aria-label={focus ? "Exit focus" : "Focus drawing"}
+              title={focus ? "Exit focus (Esc)" : "Focus drawing"}
+              onClick={() => setFocus(!focus)}
+            >
+              {focus ? <Minimize /> : <Maximize />}
+            </button>
           </div>
           {blocked && !pending && (
             <div className="warn">
@@ -413,71 +712,106 @@ function App() {
             <Viewer
               a={a}
               b={b}
-              mode={
-                single
-                  ? "B"
-                  : (blocked || diff?.aligned === false) && mode === "Overlay"
-                    ? "Split"
-                    : mode
-              }
+              mode={actualMode}
+              blue={blue}
+              setBlue={setBlue}
+              indices={indices}
               offset={diff?.offset}
-              marks={marks}
+              marks={shown}
               selected={sel}
               onPick={pick}
               marking={marking}
               onRegion={addRegion}
             />
           ) : (
-            <div className="stage" />
+            <div className="stage loading" role="status">
+              {err ? "Drawing unavailable" : "Opening workspace…"}
+            </div>
           )}
           <footer>
-            <FileText />
-            {[single ? C : A, ...(single ? [] : [C])].map((ss: any[], i) => (
-              <select
-                key={i}
-                aria-label={"Sheet " + i}
-                value={i ? b?.id : num}
-                onChange={(e) => {
-                  if (i) setOtherSheet(+e.target.value);
-                  else {
-                    setSheetIndex(+e.target.value);
-                    setOtherSheet(0);
-                  }
-                }}
-              >
-                {ss.map((s, j) => (
-                  <option key={s.id} value={i ? s.id : j}>
-                    {i || single ? "B" : "A"} · Sheet{" "}
-                    {sheetName(s) || number(j + 1)} / p{s.page + 1}
-                    {ss.some((x) => x.source_name !== ss[0].source_name)
-                      ? " · " + s.source_name
-                      : ""}
-                  </option>
-                ))}
-              </select>
-            ))}
-            <div className="push" />
-            <span>
-              {pending ? pending + " processing" : sheets.length + " sheets"}
+            <button
+              className="icon"
+              title="Previous sheet"
+              disabled={num === 0}
+              onClick={() => page(num - 1)}
+            >
+              <ChevronLeft />
+            </button>
+            <span className="pagecount">
+              {number(num + 1)} <span>/ {number(group.length)}</span>
             </span>
-            <span className="status">Local</span>
+            <button
+              className="icon"
+              title="Next sheet"
+              disabled={num + 1 >= group.length}
+              onClick={() => page(num + 1)}
+            >
+              <ChevronRight />
+            </button>
+            <div className="sheetgroup">
+              {[single ? C : A, ...(single ? [] : [C])].map((ss: any[], i) => (
+                <label className="picker" key={i}>
+                  <FileText />
+                  <select
+                    aria-label={"Sheet " + i}
+                    value={i ? b?.id : num}
+                    onChange={(e) => {
+                      if (i) setOtherSheet(+e.target.value);
+                      else {
+                        setSheetIndex(+e.target.value);
+                        setOtherSheet(0);
+                      }
+                    }}
+                  >
+                    {ss.map((s, j) => (
+                      <option key={s.id} value={i ? s.id : j}>
+                        {i || single ? "B" : "A"} · Sheet{" "}
+                        {sheetName(s) || number(j + 1)} / p{s.page + 1}
+                        {ss.some((x) => x.source_name !== ss[0].source_name)
+                          ? " · " + s.source_name
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown />
+                </label>
+              ))}
+            </div>
+            <div className="push" />
+            <span className="part">
+              {pending ? pending + " processing" : part(current)}
+            </span>
           </footer>
         </section>
         <aside>
-          <nav>
+          <nav aria-label="Inspector">
             {[...(single ? [] : ["Changes"]), "Fields", "BOM", "History"].map(
               (t) => (
                 <button
                   key={t}
                   onClick={() => tabs(t)}
-                  className={activeTab === t ? "on" : ""}
+                  aria-pressed={activeTab === t}
                 >
+                  {t === "Changes" ? (
+                    <GitCompare />
+                  ) : t === "Fields" ? (
+                    <FileSearch />
+                  ) : t === "History" ? (
+                    <History />
+                  ) : (
+                    <TableProperties />
+                  )}
                   {t}
                 </button>
               ),
             )}
           </nav>
-          <div className="scroll">
+          <div
+            className="scroll"
+            role="region"
+            aria-label={activeTab + " list"}
+            tabIndex={0}
+          >
             {services?.ocr === false && (
               <p role="status" className="warn">
                 Install Tesseract with English data for scans. Vector PDFs still
@@ -503,7 +837,12 @@ function App() {
             {activeTab === "History" ? (
               <>
                 <h2>Correction history</h2>
-                {!history.length && <p>Saved corrections will appear here.</p>}
+                {!history.length && (
+                  <p>
+                    No corrections yet. Review a field or BOM item and save a
+                    correction to start the history.
+                  </p>
+                )}
                 {history.map((h: any) => (
                   <article key={h.id}>
                     <strong>{h.reviewer}</strong> · {h.at} UTC
@@ -526,10 +865,7 @@ function App() {
                           .find((s: any) => s.id === h.sheet)
                           ?.records.find((r: any) => r.id === h.record);
                         if (r) {
-                          setDraft(r.fields);
-                          setEditing(r);
-                          setSuggestion(null);
-                          setModal("edit");
+                          review(r);
                         }
                       }}
                     >
@@ -548,6 +884,24 @@ function App() {
                       ? "Bill of materials"
                       : "Drawing fields"}{" "}
                   <em>{marks.length}</em>
+                  {activeTab === "Changes" && !!shown.length && (
+                    <span className="step">
+                      <button
+                        className="icon"
+                        title="Previous change (↑)"
+                        onClick={() => step(-1)}
+                      >
+                        <ArrowUp />
+                      </button>
+                      <button
+                        className="icon"
+                        title="Next change (↓)"
+                        onClick={() => step(1)}
+                      >
+                        <ArrowDown />
+                      </button>
+                    </span>
+                  )}
                 </h2>
                 {activeTab === "Changes" ? (
                   <>
@@ -597,6 +951,22 @@ function App() {
                           ? "Select and confirm the matching sheets."
                           : "Waiting for comparison…"}
                     </p>
+                    {diff && (
+                      <div className="filters">
+                        {["All changes", "Geometry", "Records"].map((f) => (
+                          <button
+                            key={f}
+                            aria-pressed={filter === f}
+                            onClick={() => {
+                              setFilter(f);
+                              setSelected(null);
+                            }}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -661,15 +1031,23 @@ function App() {
                             : "Check table with Gemini"}
                         </button>
                       )}
-                    <input
-                      placeholder="Filter records"
-                      aria-label="Filter"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
+                    <div className="search">
+                      <Search />
+                      <input
+                        type="search"
+                        placeholder="Filter records"
+                        aria-label="Filter"
+                        value={query}
+                        onChange={(e) => {
+                          setQuery(e.target.value);
+                          setSelected(null);
+                        }}
+                      />
+                    </div>
                   </>
                 )}
-                {marks.map((m: any, i: number) => {
+                {shown.map((m: any, index: number) => {
+                  const i = indices.get(m)!;
                   const f = m.r?.fields,
                     field = m.field,
                     Icon =
@@ -682,21 +1060,31 @@ function App() {
                             : field
                               ? ScanLine
                               : Pencil;
-                  if (
-                    query &&
-                    !JSON.stringify(f || {})
-                      .toLowerCase()
-                      .includes(query.toLowerCase())
-                  )
-                    return null;
+                  const box = m.b || m.a;
+                  const location = box
+                    ? ["Upper", "Center", "Lower"][
+                        Math.min(2, Math.floor((box[1] + box[3]) * 1.5))
+                      ] +
+                      " " +
+                      ["left", "middle", "right"][
+                        Math.min(2, Math.floor((box[0] + box[2]) * 1.5))
+                      ]
+                    : "";
                   return (
                     <React.Fragment key={i}>
                       {activeTab === "Changes" &&
-                        (i === 0 || i === diff.regions.length) && (
-                          <h3>{field ? "Source records" : "Geometry"}</h3>
+                        (index === 0 || i === diff.regions.length) && (
+                          <h3>
+                            {field ? "Record changes" : "Geometry"}{" "}
+                            <span>
+                              {field
+                                ? diff.changes.length
+                                : diff.regions.length}
+                            </span>
+                          </h3>
                         )}
                       <button
-                        aria-label={m.label + " " + i}
+                        aria-pressed={sel === m}
                         className={
                           "row " +
                           (sel === m ? "selected " : "") +
@@ -710,7 +1098,8 @@ function App() {
                           {field ? (
                             <small>
                               {m.kind === "bom" ? cap(field) + " · " : ""}
-                              {m.old || "Unknown"} → {m.new || "Unknown"}
+                              {m.type !== "Changed" ? m.type + " · " : ""}
+                              {m.old || "—"} → {m.new || "—"}
                             </small>
                           ) : f ? (
                             <small>
@@ -733,6 +1122,7 @@ function App() {
                             </small>
                           ) : (
                             <small>
+                              {location.replace("Center middle", "Center")} ·{" "}
                               {m.type === "Moved"
                                 ? "A → B"
                                 : m.a
@@ -741,11 +1131,36 @@ function App() {
                             </small>
                           )}
                         </div>
-                        <Icon />
+                        {!field && !f ? (
+                          <>
+                            <Detail box={m.b || m.a} sheet={m.b ? b : a} />
+                            <ChevronRight />
+                          </>
+                        ) : (
+                          <Icon />
+                        )}
                       </button>
+                      {sel === m && activeTab === "Changes" && (m.a || m.b) && (
+                        <Evidence
+                          a={a}
+                          b={b}
+                          offset={diff?.offset}
+                          m={m}
+                          onReview={review}
+                        />
+                      )}
                     </React.Fragment>
                   );
                 })}
+                {!shown.length && !!marks.length && (
+                  <p className="empty">No matches. Try a different filter.</p>
+                )}
+                {diff && activeTab === "Changes" && !marks.length && (
+                  <p className="empty">
+                    <CircleCheck /> No changes detected
+                    {!diff.aligned ? " in records" : ""}.
+                  </p>
+                )}
                 {!marks.length && !pending && activeTab !== "Changes" && (
                   <p>No records detected here. Mark a region to add one.</p>
                 )}
@@ -761,255 +1176,279 @@ function App() {
             if (!busy && e.target === e.currentTarget) setModal("");
           }}
         >
-          <form onSubmit={submit} role="dialog">
-            <button
-              type="button"
-              className="close"
-              disabled={busy}
-              aria-label="Close"
-              onClick={() => setModal("")}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              modal === "import"
+                ? "Import drawings"
+                : modal === "export"
+                  ? "Export review"
+                  : modal === "model"
+                    ? "STEP inspection"
+                    : (modal === "add" ? "Add " : "Review ") +
+                      (editing.kind === "bom" ? "item" : "field")
+            }
+          >
+            <form
+              onSubmit={
+                modal === "model" || modal === "export"
+                  ? (e) => e.preventDefault()
+                  : submit
+              }
+              tabIndex={-1}
             >
-              <X />
-            </button>
-            {modal === "edit" || modal === "add" ? (
-              <>
-                <h2>
-                  {modal === "add" ? "Add" : "Review"}{" "}
-                  {editing.kind === "bom" ? "item" : "field"}
-                </h2>
-                <p>
-                  {sheets.find((s: any) => s.id === editing.sheet)?.source_name}{" "}
-                  · page{" "}
-                  {1 + sheets.find((s: any) => s.id === editing.sheet)?.page}
-                </p>
-                {modal === "add" && editing.kind !== "bom" && (
-                  <label>
-                    Field type
-                    <select
-                      value={Object.keys(editing.fields)[0]}
-                      onChange={(e) => {
-                        const key = e.target.value;
-                        const fields = { [key]: Object.values(draft)[0] || "" };
-                        setEditing({
-                          ...editing,
-                          fields,
-                          kind: key === "text" ? "callout" : "title",
-                        });
-                        setDraft(fields);
-                      }}
-                    >
-                      {[
-                        "text",
-                        "part",
-                        "revision",
-                        "material",
-                        "scale",
-                        "units",
-                        "author",
-                        "date",
-                        "sheet",
-                        "drawing",
-                      ].map((k) => (
-                        <option key={k} value={k}>
-                          {k === "text" ? "Dimension or note" : cap(k)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {modal === "edit" && (
-                  <>
-                    <img
-                      alt="Original source region"
-                      src={"/api/crop/" + editing.id}
-                      style={{
-                        marginTop: 16,
-                        width: "100%",
-                        objectFit: "contain",
-                        maxHeight: 110,
-                        border: "1px solid #dce2e8",
-                      }}
-                    />
-                    <p>
-                      {editing.method === "Manual"
-                        ? "Manually marked on this sheet"
-                        : editing.method +
-                          " · Original value · " +
-                          Object.values(editing.original).join(" / ")}
-                    </p>
-                    {cloudRows[editing.id] && (
-                      <div className="proposal">
-                        <strong>Gemini suggestion · verify against crop</strong>
-                        <p>
-                          {Object.values(cloudRows[editing.id]).join(" / ")}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setDraft(cloudRows[editing.id])}
-                        >
-                          Copy to draft
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDraft(editing.fields)}
-                        >
-                          Reset
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-                {Object.entries(editing.fields).map(([k, v]: any) => (
-                  <label key={k}>
-                    {cap(k)}
-                    <input
-                      name={k}
-                      value={draft[k] ?? v}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [k]: e.target.value })
-                      }
-                    />
-                  </label>
-                ))}
-                {modal === "edit" && services?.vision_configured === false && (
+              <button
+                type="button"
+                className="close"
+                disabled={busy}
+                aria-label="Close"
+                onClick={() => setModal("")}
+              >
+                <X />
+              </button>
+              {modal === "edit" || modal === "add" ? (
+                <>
+                  <h2>
+                    {modal === "add" ? "Add" : "Review"}{" "}
+                    {editing.kind === "bom" ? "item" : "field"}
+                  </h2>
                   <p>
-                    Set GEMINI_API_KEY in .env and refresh for optional cloud
-                    suggestions.
+                    {
+                      sheets.find((s: any) => s.id === editing.sheet)
+                        ?.source_name
+                    }{" "}
+                    · page{" "}
+                    {1 + sheets.find((s: any) => s.id === editing.sheet)?.page}
                   </p>
-                )}
-                {modal === "edit" && services?.vision_configured && (
-                  <button
-                    type="button"
-                    disabled={reading}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          "Send only the selected region to Gemini for transcription?",
-                        )
-                      ) {
-                        setReading(true);
-                        api("vision/" + editing.id, { method: "POST" })
-                          .then((r) =>
-                            setSuggestion({ id: editing.id, text: r.text }),
+                  {modal === "add" && editing.kind !== "bom" && (
+                    <label>
+                      Field type
+                      <select
+                        value={Object.keys(editing.fields)[0]}
+                        onChange={(e) => {
+                          const key = e.target.value;
+                          const fields = {
+                            [key]: Object.values(draft)[0] || "",
+                          };
+                          setEditing({
+                            ...editing,
+                            fields,
+                            kind: key === "text" ? "callout" : "title",
+                          });
+                          setDraft(fields);
+                        }}
+                      >
+                        {[
+                          "text",
+                          "part",
+                          "revision",
+                          "material",
+                          "scale",
+                          "units",
+                          "author",
+                          "date",
+                          "sheet",
+                          "drawing",
+                        ].map((k) => (
+                          <option key={k} value={k}>
+                            {k === "text" ? "Dimension or note" : cap(k)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {modal === "edit" && (
+                    <>
+                      <img
+                        alt="Original source region"
+                        src={"/api/crop/" + editing.id}
+                        style={{
+                          marginTop: 16,
+                          width: "100%",
+                          objectFit: "contain",
+                          maxHeight: 110,
+                          border: "1px solid #dce2e8",
+                        }}
+                      />
+                      <p>
+                        {editing.method === "Manual"
+                          ? "Manually marked on this sheet"
+                          : editing.method +
+                            " · Original value · " +
+                            Object.values(editing.original).join(" / ")}
+                      </p>
+                      {cloudRows[editing.id] && (
+                        <div className="proposal">
+                          <strong>
+                            Gemini suggestion · verify against crop
+                          </strong>
+                          <p>
+                            {Object.values(cloudRows[editing.id]).join(" / ")}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setDraft(cloudRows[editing.id])}
+                          >
+                            Copy to draft
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDraft(editing.fields)}
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {Object.entries(editing.fields).map(([k, v]: any) => (
+                    <label key={k}>
+                      {cap(k)}
+                      <input
+                        name={k}
+                        value={draft[k] ?? v}
+                        onChange={(e) =>
+                          setDraft({ ...draft, [k]: e.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                  {modal === "edit" &&
+                    services?.vision_configured === false && (
+                      <p>
+                        Set GEMINI_API_KEY in .env and refresh for optional
+                        cloud suggestions.
+                      </p>
+                    )}
+                  {modal === "edit" && services?.vision_configured && (
+                    <button
+                      type="button"
+                      disabled={reading}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "Send only the selected region to Gemini for transcription?",
                           )
-                          .catch(fail)
-                          .finally(() => setReading(false));
-                      }
-                    }}
-                  >
-                    {reading ? "Reading crop…" : "Suggest from crop · cloud"}
-                  </button>
-                )}
-                {suggestion && suggestion.id === editing.id && (
-                  <p>Unverified · {suggestion.text}</p>
-                )}
-                <label>
-                  Reviewer
-                  <input
-                    required
-                    name="reviewer"
-                    defaultValue={localStorage.engineer || "Local reviewer"}
-                  />
-                </label>
-                <label>
-                  Reason
-                  <input
-                    required
-                    name="reason"
-                    defaultValue="Checked against source"
-                  />
-                </label>
-                <button className="primary" disabled={busy}>
-                  <Check />
-                  {modal === "add" ? "Save observation" : "Save correction"}
-                </button>
-              </>
-            ) : modal === "import" ? (
-              <>
-                <h2>Import drawings</h2>
-                <p>
-                  PDF, PNG or JPEG · up to 50 sheets and 100 MB per revision.
-                  Use an existing project name to append revisions.
-                </p>
-                <label>
-                  Project
-                  <input
-                    required
-                    name="project"
-                    placeholder="New or existing project"
-                  />
-                </label>
-                <label>
-                  First revision
-                  <input
-                    name="first"
-                    type="file"
-                    multiple
-                    required
-                    accept=".pdf,.jpg,.jpeg,.png"
-                  />
-                </label>
-                <label>
-                  Second revision (optional)
-                  <input
-                    name="second"
-                    type="file"
-                    multiple
-                    accept=".pdf,.jpg,.jpeg,.png"
-                  />
-                </label>
-                <button className="primary" disabled={busy}>
-                  Analyze drawings
-                </button>
-                <button type="button" onClick={() => demo().catch(fail)}>
-                  Load fresh example
-                </button>
-              </>
-            ) : modal === "export" ? (
-              <>
-                <h2>Export review</h2>
-                <p>Includes unverified findings and saved corrections.</p>
-                {blocked ? (
-                  <p>Confirm the selected pair before exporting.</p>
-                ) : (
-                  ["json", "csv", "html"].map((fmt) => (
-                    <a
-                      key={fmt}
-                      href={
-                        "/api/export/" +
-                        encodeURIComponent(project) +
-                        "/" +
-                        fmt +
-                        "?a=" +
-                        (a?.id || 0) +
-                        "&b=" +
-                        (b?.id || 0) +
-                        "&confirmed=" +
-                        verified
-                      }
-                      download
+                        ) {
+                          setReading(true);
+                          api("vision/" + editing.id, { method: "POST" })
+                            .then((r) =>
+                              setSuggestion({ id: editing.id, text: r.text }),
+                            )
+                            .catch(fail)
+                            .finally(() => setReading(false));
+                        }
+                      }}
                     >
-                      <Download />
-                      {fmt === "csv"
-                        ? "Bill of materials"
-                        : fmt === "html"
-                          ? "Current comparison"
-                          : "Project and audit log"}{" "}
-                      · {fmt.toUpperCase()}
-                    </a>
-                  ))
-                )}
-              </>
-            ) : (
-              <React.Suspense fallback="Loading…">
-                <Model />
-              </React.Suspense>
-            )}
-          </form>
+                      <Sparkles />
+                      {reading ? "Reading crop…" : "Suggest from crop · cloud"}
+                    </button>
+                  )}
+                  {suggestion && suggestion.id === editing.id && (
+                    <p>Unverified · {suggestion.text}</p>
+                  )}
+                  <label>
+                    Reviewer
+                    <input
+                      required
+                      name="reviewer"
+                      defaultValue={localStorage.engineer || "Local reviewer"}
+                    />
+                  </label>
+                  <label>
+                    Reason
+                    <input
+                      required
+                      name="reason"
+                      defaultValue="Checked against source"
+                    />
+                  </label>
+                  <button className="primary" disabled={busy}>
+                    <Check />
+                    {modal === "add" ? "Save observation" : "Save correction"}
+                  </button>
+                </>
+              ) : modal === "import" ? (
+                <>
+                  <h2>Import drawings</h2>
+                  <p>
+                    PDF, PNG or JPEG · up to 50 sheets and 100 MB per revision.
+                    Use an existing project name to append revisions.
+                  </p>
+                  <label>
+                    Project
+                    <input
+                      list="project-options"
+                      required
+                      name="project"
+                      placeholder="New or existing project"
+                    />
+                  </label>
+                  <datalist id="project-options">
+                    {list.map((x) => (
+                      <option key={x} value={x} />
+                    ))}
+                  </datalist>
+                  <RevisionInput />
+                  <RevisionInput second />
+                  <button className="primary" disabled={busy}>
+                    {busy ? "Uploading…" : "Analyze drawings"} <ArrowRight />
+                  </button>
+                  <button type="button" onClick={() => demo().catch(fail)}>
+                    Load fresh example
+                  </button>
+                </>
+              ) : modal === "export" ? (
+                <>
+                  <h2>Export review</h2>
+                  <p>Includes unverified findings and saved corrections.</p>
+                  {blocked ? (
+                    <p>Confirm the selected pair before exporting.</p>
+                  ) : (
+                    ["json", "csv", "html"].map((fmt) => (
+                      <a
+                        key={fmt}
+                        href={
+                          "/api/export/" +
+                          encodeURIComponent(project) +
+                          "/" +
+                          fmt +
+                          "?a=" +
+                          (a?.id || 0) +
+                          "&b=" +
+                          (b?.id || 0) +
+                          "&confirmed=" +
+                          verified
+                        }
+                        download
+                      >
+                        <Download />
+                        {fmt === "csv"
+                          ? "Bill of materials"
+                          : fmt === "html"
+                            ? "Current comparison"
+                            : "Project and audit log"}{" "}
+                        · {fmt.toUpperCase()}
+                      </a>
+                    ))
+                  )}
+                </>
+              ) : (
+                <React.Suspense fallback="Loading…">
+                  <Model />
+                </React.Suspense>
+              )}
+            </form>
+          </div>
         </div>
       )}
       {err && (
-        <button className="error" onClick={() => setError("")}>
+        <button
+          aria-live="assertive"
+          className="error"
+          onClick={() => setError("")}
+        >
           <AlertCircle />
           {err}
           <X />

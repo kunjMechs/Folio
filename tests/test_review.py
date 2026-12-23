@@ -365,6 +365,7 @@ def test_evidence_report(client):
     doc = response.text
     assert response.status_code == 200
     assert "4 visual changes" in doc and "6 record changes" in doc
+    assert doc.index("Removed feature") < doc.index("Socket cap screw · Quantity")
     assert "Socket cap screw · Quantity" in doc and "4 → 6" in doc
     assert "None" not in doc and "feature  →" not in doc
     assert "Source region" in doc and "Revision B" in doc

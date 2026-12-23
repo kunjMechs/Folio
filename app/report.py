@@ -9,17 +9,22 @@ from . import drawing
 STYLE = """
 *{box-sizing:border-box}
 body{max-width:1050px;padding:28px 4%;margin:auto;color:#122a40;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-header{border-bottom:2px solid #143448;padding:12px 0 20px}
-strong{color:#00685d}h1{font-size:32px;letter-spacing:-.03em;margin:16px 0 0}
+header{border-top:4px solid #2259df;padding:24px 0;border-bottom:1px solid #ccd6e5}
+header .pair>div{background:#eef4ff;color:#1e4386;border-radius:6px;padding:10px 14px;font-weight:550}
+header p{color:#4a617a}figure{background:#f6f8fc;padding:12px;border-radius:8px}
+small{font-weight:650;letter-spacing:.03em}
+h2#records{border-top:3px solid #2259df;padding-top:22px}
+tbody tr:nth-child(even){background:#f7f9fd}
+strong{color:#204fbc}h1{font-size:32px;letter-spacing:-.03em;margin:16px 0 0}
 h2{font-size:20px;margin:28px 0 10px}h3{font-size:16px;margin:4px 0 12px}
 small,figcaption{font-size:12px;color:#475e70}
 section{padding:16px 0;border-bottom:1px solid #cbd9df;break-inside:avoid}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-figure{margin:0}img{display:block;max-width:100%;max-height:150px;margin:8px 0;border:1px solid #dae4e8}
-table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-bottom:1px solid #dce5e9;vertical-align:top;text-align:left}th{background:#edf4f4}
-tr{break-inside:avoid}h2{break-after:avoid}a{color:#00685d}
+figure{margin:0}img{display:block;max-width:100%;max-height:150px;margin:8px auto 0;border:1px solid #dae4e8}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-bottom:1px solid #dce5e9;vertical-align:top;text-align:left}th{background:#eef4ff}
+tr{break-inside:avoid}h2{break-after:avoid}a{color:#204fbc}
 @media screen and (max-width:600px){.pair{grid-template-columns:1fr}table{font-size:11px}th,td{padding:4px}body{padding:12px}}
-@media print{body{padding:0;font-size:10pt}header a{display:none}img{max-height:24mm}table{font-size:9pt}}
+@media print{body{padding:0;font-size:10pt}figure{padding:0}header a{display:none}img{max-height:24mm}table{font-size:9pt}}
 """
 
 
@@ -72,7 +77,7 @@ def render(project, data, a, b, lookup):
         out.append(
             f'<h2>{summary} · {len(comp["changes"])} record changes</h2><a href="#records">All source records</a>'
         )
-        for i, c in enumerate(comp["changes"] + comp["regions"], 1):
+        for i, c in enumerate(comp["regions"] + comp["changes"], 1):
             field = c.get("field")
             if field:
                 name = rows[c["source"]]["fields"].get("name")

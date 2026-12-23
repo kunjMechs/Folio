@@ -69,3 +69,8 @@ The builder may choose component libraries, worker concurrency, thresholds and t
 Automatically compare all title fields by field name. Match dimensions, tolerances and notes by aligned position, feature or leader anchor, annotation type and surrounding text. Present paired old and new values as structured changes, including a tolerance-only change when the nominal dimension stays fixed. A visual highlight alone is insufficient for a recognized record. Show conflicting candidates for manual pairing. Test a changed date, tolerance and note as well as an unchanged callout moved by page alignment.
 
 The implementation team owns acquiring, attributing and modifying public samples and creating mechanical fixtures. Prepare the answer key from the rendered source before parser tuning, check it against the source separately and freeze it with file hashes. Reserve a different layout for held-out evaluation. Disclose generated examples and the labeling method. No external annotator or customer files are assumed.
+
+
+## Implemented comparison workspace
+
+The local example opens on an aligned overlay. Blueprints distinguish the example drawing from the white inspector. Paper view and single-revision controls preserve a direct path to the original page. The comparison list groups geometry before record changes, with stable numbered pins, paired previews, keyboard navigation and an editing path for source records. The same order is used in the printable report. Field and parts searches filter the drawing and list together. The workspace switches from side-by-side panes to a drawing above a scrollable inspector on compact screens. See README.md for current controls and ARCHITECTURE.md for the implemented boundaries.

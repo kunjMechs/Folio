@@ -138,3 +138,111 @@ test("clear setup guidance when OCR is unavailable", async ({ page }) => {
     page.getByRole("button", { name: "Save correction" }),
   ).toBeEnabled();
 });
+
+test("compare using filters, sheet navigation, keyboard and focus mode", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByLabel("Projects", { exact: true })
+    .selectOption({ label: "Fixture plate" });
+  await expect(page.getByText("4 visual · 6 record changes")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Geometry", exact: true })
+    .click({ timeout: 2500 });
+  await expect(page.locator(".mark")).toHaveCount(4);
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".chosen")).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".chosen")).toHaveAttribute("title", /Moved/);
+  await page.getByRole("button", { name: "All changes", exact: true }).click();
+  await page.getByRole("button", { name: "Next sheet" }).click();
+  await expect(page.getByLabel("Sheet 0", { exact: true })).toHaveValue("1");
+  await page.getByRole("button", { name: "Previous sheet" }).click();
+  await page.getByRole("button", { name: "Focus drawing" }).click();
+  await expect(page.locator("aside")).not.toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("aside")).toBeVisible();
+  await page.getByRole("button", { name: "Paper view" }).click();
+  await expect(page.locator(".stage")).not.toHaveClass(/blueprint/);
+  await page.getByRole("button", { name: "Blueprint view" }).click();
+  await expect(page.locator(".stage")).toHaveClass(/blueprint/);
+});
+test("compact screens retain access to comparison, uploads and export", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.goto("/");
+  await page
+    .getByLabel("Projects", { exact: true })
+    .selectOption({ label: "Fixture plate" });
+  await expect(page.getByText("4 visual · 6 record changes")).toBeVisible();
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await expect(page.locator(".paper")).toHaveCount(2);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("link")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByLabel("First revision")).toBeAttached();
+  await expect(page.getByRole("dialog")).toHaveAccessibleName(
+    "Import drawings",
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+});
+
+test("trace a difference to both sources without losing context", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByLabel("Projects", { exact: true })
+    .selectOption({ label: "Fixture plate" });
+  await page.getByText("Moved feature", { exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Source comparison" }),
+  ).toBeVisible({ timeout: 1800 });
+  await page.getByRole("button", { name: "Split", exact: true }).click();
+  await expect(page.locator(".chosen")).toHaveCount(2);
+  await page.getByRole("button", { name: "Records", exact: true }).click();
+  await page.getByText("Socket cap screw", { exact: true }).first().click();
+  await page
+    .getByRole("button", { name: "Review source", exact: true })
+    .click();
+  await expect(page.getByLabel("Qty", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".row.selected")).toContainText("Socket cap screw");
+  await page.getByRole("button", { name: "BOM", exact: true }).click();
+  await page.getByLabel("Filter", { exact: true }).fill("xyzzy");
+  await expect(page.getByText(/No matches/)).toBeVisible();
+  await expect(page.locator(".mark")).toHaveCount(0);
+});
+test("overlay strength, keyboard focus and reversible viewing", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByLabel("Projects", { exact: true })
+    .selectOption({ label: "Fixture plate" });
+  await page.getByText("4 visual · 6 record changes").waitFor();
+  const slider = page.getByRole("slider", { name: "Revision A opacity" });
+  await slider.fill("0", { timeout: 2000 });
+  await expect(page.getByAltText("Earlier revision")).toHaveCSS("opacity", "0");
+  await slider.fill("50");
+  await page.getByRole("button", { name: "Toggle highlights" }).click();
+  await expect(page.locator(".mark")).toHaveCount(0);
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect(page.getByText("125%", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Fit drawing" }).click();
+  await expect(page.getByText("100%", { exact: true })).toBeVisible();
+  const button = page.getByRole("button", { name: "Import", exact: true });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Close", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+});

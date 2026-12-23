@@ -34,14 +34,20 @@ Open [Folio](http://127.0.0.1:8042). The example loads automatically. Give the f
 ## Two-minute walkthrough
 
 1. On first launch the two fixture PDFs load automatically. Check the sheet selectors. Sheet 01 appears on page 1 of A and page 2 of B.
-2. Select **Moved feature**, then **Split** to inspect the locator. **Overlay** shows A as a faint layer. Drag to pan, scroll to zoom and use the fit button to reset. Use the eye to hide highlights.
-3. Find the screw count in **Changes**. Open **BOM** and select the socket cap screw. Compare the source crop with the quantity. Record a correction with a name and reason. Refresh, then inspect **History**. To start again use **Import → Load fresh example**.
+2. Select **Moved feature** and compare the two source crops. Switch to **Split** to inspect the move in context. Use **Geometry** or **Records** to narrow the list. The up and down arrows step through results. Numbered pins match the HTML report even after filtering.
+3. Select **Socket cap screw** in **Changes** and choose **Review source**. You can also reach the row from **BOM**. Compare the source crop with the quantity. Record a correction with a name and reason. Refresh, then inspect **History**. To start again use **Import → Load fresh example**.
 4. Use **Fields** for title data and callouts. Select A or B before editing. In split and overlay modes the records panel edits B. Choose **Export** to download the project JSON, all BOM occurrences in CSV, or an HTML report of the current pair with a project record appendix.
 5. Import Scan-A.png and Scan-B.png as two revisions. Verify OCR symbols manually. Test Shifted.png against Scan-A.png for a translation control. Import a single PDF for standalone extraction. Reuse a project name to append another revision. Verify manual sheet choices before relying on differences.
 
+![The selected feature in both revisions and its two original source regions](docs/comparison.png)
+
+**Inspect the drawing.** The example opens in blueprint view. Use **Paper** to restore the original colors. Select **A** or **B** and hide the pins with the eye icon to inspect a single unaltered revision. In **Overlay**, adjust A opacity to control the earlier layer. Drag to pan, scroll over a detail to zoom, and use **Fit drawing** to reset. **Focus drawing** hides the inspector. Press Escape to return.
+
+On [narrow screens](docs/mobile.png) the inspector sits below the drawing. Use the plus and minus buttons for zoom. Tap the overlapping circles to adjust opacity.
+
 **Recover a missed field.** In **Fields** select **Add field**, or select **Add BOM row** in **BOM**. Drag a rectangle around the source, choose the field type and enter its value. Save the observation with a reviewer and reason. **History → View source** reopens the record and original crop. Only saved changes affect exports.
 
-Optional **STEP** opens a separate 25 MB preview with orbit, zoom, bounds and solid count. Tested with [FreeCAD](https://www.freecad.org/download/) 26.3 on Apple Silicon. The bridge uses the bundled Python under /Applications/FreeCAD.app/Contents/Resources. Set FREECAD_RESOURCES for a different bundle location. Try samples/Plate-B.step.
+Optional **STEP** opens a separate 25 MB preview with orbit, zoom, bounds and solid count. Tested with [FreeCAD](https://www.freecad.org/download/) 26.3 on Apple Silicon. The bridge uses the bundled Python under /Applications/FreeCAD.app/Contents/Resources. Set FREECAD_RESOURCES for a different bundle location. Try samples/Plate-B.step and select **Reset view** after orbiting. [See the model preview](docs/model.png).
 
 ## Optional Gemini review
 
@@ -49,7 +55,7 @@ The walkthrough runs offline after setup. To enable suggestions, create a privat
 
 Select a record and choose **Suggest from crop · cloud**. For a detected four-column scanned parts list, open **BOM → Check table with Gemini**. Confirming sends the cropped region, including any visible surrounding text, to Google. Only use content you are authorized to send. Provider charges and quota limits may apply. Compare the unverified suggestion with the original. **Copy to draft** fills the form. Only saving a correction changes the record and adds a history entry.
 
-![An unverified Gemini suggestion next to a scanned bore tolerance](docs/vision.png)
+![Reviewing the source tolerance before requesting an optional cloud suggestion](docs/vision.png)
 
 ## Rebuild from source and verify
 
