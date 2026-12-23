@@ -58,7 +58,7 @@ def sheet(s):
  with store.db() as d:return require(d.execute('select * from sheets where id=?',(s,)).fetchone())
 @app.get('/api/image/{s}')
 def image(s:int,width:int=1600):
- r=sheet(s);return Response(drawing.png(drawing.render(r['path'],r['page'],min(5000,max(100,width)))),'image/png')
+ r=sheet(s);return Response(drawing.png(drawing.render(r['path'],r['page'],min(5000,max(100,width)))),media_type='image/png')
 
 from . import compare
 from pydantic import BaseModel,Field
@@ -87,3 +87,12 @@ def diff(a:int,b:int):
   require(d.execute("select count(*) from jobs where sheet in (?,?) and state='done'",(a,b)).fetchone()[0]==2,'Sheets not ready',409)
  key=f"diff2:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
  return store.cached(key,lambda:compare.visual(x,y,[r['box'] for r in left+right if r['method']=='OCR']))|dict(changes=compare.semantic(left,right))
+@app.get('/api/tiles/{s}/{z}/{x}/{y}')
+def tile(s:int,z:int,x:int,y:int):
+ r=sheet(s);require(0<=z<=6)
+ n=2**z
+ require(0<=x<n and 0<=y<n)
+ width=int(768*n*min(1,r['w']/r['h']))
+ box=(x/n,y/n,(x+1)/n,(y+1)/n)
+ return Response(drawing.png(drawing.render(r['path'],r['page'],width,box)),media_type='image/png',headers={'Cache-Control':'private,max-age=3600'})
+if Path('web/dist').exists():app.mount('/',StaticFiles(directory='web/dist',html=True))
