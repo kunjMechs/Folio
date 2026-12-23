@@ -1,12 +1,13 @@
 """One live, synthetic-only Gemini integration check. No customer data."""
 
+import sys
 from pathlib import Path
-import sys, tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fastapi.testclient import TestClient
-from app import store, worker, vision, api
 import httpx
+from fastapi.testclient import TestClient
+
+from app import api, store, vision, worker
 
 
 def main():
@@ -23,9 +24,7 @@ def main():
             print("Connection unavailable")
         print("BLOCKED: GEMINI_API_KEY required. No image sent.")
         return 2
-    with tempfile.TemporaryDirectory() as folder:
-        store.ROOT = Path(folder)
-        store.init()
+    with store.temporary_workspace():
         c = TestClient(api.app)
         data = Path("samples/Scan-B.png").read_bytes()
         c.post(

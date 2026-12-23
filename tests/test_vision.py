@@ -122,7 +122,7 @@ def test_table_route(client, monkeypatch):
         for idx, row in enumerate(r for r in store.records(d, 1) if r["kind"] == "bom"):
             box = [0.022, (538 + idx * 30) / 680, 0.592, (568 + idx * 30) / 680]
             d.execute(
-                "update records set method='Table OCR',box=? where id=?",
+                "update records set method='Table OCR',box=%s where id=%s",
                 (json.dumps(box), row["id"]),
             )
     calls = []

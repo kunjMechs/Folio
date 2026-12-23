@@ -2,14 +2,14 @@
 
 import hashlib
 import re
-import sys
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 fixed = set(
-    """folio.py web/dist/index.html tests/test_review.py README.md ARCHITECTURE.md TEST_RESULTS.md pyproject.toml uv.lock .gitignore
+    """folio.py tests/test_postgres.py web/dist/index.html tests/test_review.py README.md ARCHITECTURE.md TEST_RESULTS.md pyproject.toml uv.lock .gitignore
 scripts/doctor scripts/setup scripts/start web/package-lock.json web/package.json web/index.html web/tsconfig.json web/playwright.config.ts
 app/report.py app/schema.sql app/__init__.py app/api.py app/store.py app/worker.py app/compare.py app/extract.py app/vision.py app/drawing.py
 samples/expected.json samples/manifest.json samples/Fixture-A.pdf samples/Fixture-B.pdf samples/Scan-A.png samples/Scan-B.png samples/Scan-A.jpg samples/Plate-A.step samples/Plate-B.step samples/Heldout.pdf samples/Mixed.pdf samples/Shifted.png

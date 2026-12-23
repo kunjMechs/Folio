@@ -8,9 +8,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
-from app import store, worker, api
+
+from app import api, store, worker
 
 a = Path(".work/floor.png")
 b = Path(".work/floor-edited.png")
@@ -28,9 +28,7 @@ im = Image.open(a).convert("RGBA")
 ImageDraw.Draw(im).rectangle((480, 480, 540, 525), outline="black", width=5)
 im.save(b)
 # Exercise the actual upload, queue, OCR, comparison and export routes.
-with TemporaryDirectory() as folder:
-    store.ROOT = Path(folder)
-    store.init()
+with store.temporary_workspace():
     client = TestClient(api.app)
     upload = client.post(
         "/api/projects/Floor/revisions",

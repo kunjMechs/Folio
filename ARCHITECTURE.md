@@ -2,7 +2,13 @@
 
 ## Local topology
 
-A React/TypeScript viewer calls a FastAPI server on loopback. The browser polls while work remains. The API streams multipart inputs to UUID directories, checks PDF or image decoding and package limits (100 MB, 50 sheets, 100 megapixels per raster), and commits the revisions, sheets and jobs together. For an A/B upload both sides pass validation before any jobs become visible. A rejected pair leaves no partial revision. The launcher starts a worker thread that claims jobs with SQLite BEGIN IMMEDIATE and runs each extraction in a separate child. SQLite WAL and foreign keys keep installation small. The API serializes PDF rendering within its process. This deployment targets one trusted user, with no parser sandbox or user authentication.
+A React/TypeScript viewer calls a FastAPI server on loopback. The browser polls while work remains. The API streams multipart inputs to UUID directories, checks PDF or image decoding and package limits (100 MB, 50 sheets, 100 megapixels per raster), and commits the revisions, sheets and jobs together. For an A/B upload both sides pass validation before any jobs become visible. A rejected pair leaves no partial revision. The launcher starts a worker thread that claims PostgreSQL jobs with `FOR UPDATE OF j SKIP LOCKED` and runs each extraction in a separate child. Workers commit a lease before processing so a second worker can take another available sheet. PostgreSQL provides row locking, transactional updates and foreign keys. It adds a running database service to setup. The API serializes PDF rendering within its process. This deployment targets one trusted user, with no parser sandbox or user authentication.
+
+## PostgreSQL storage
+
+The API and extraction children connect through Psycopg 3. See [the schema](app/schema.sql) for identities, constraints and indexes. Revisions, sheets and jobs are relational. A record retains original fields, current fields and its bounding box in JSONB. The parts table makes item, quantity, name and material directly queryable. Unreadable quantities remain in the raw fields, with a null numeric quantity. A sheet-level lock serializes edits that can change parent relationships. The audit event and corrected values share one transaction.
+
+The normal workspace uses the public schema of the configured database. Test tools create a random schema, pass its name to child processes and drop it on normal exit. Original uploads remain on disk. A multi-host installation would need shared storage and a connection pool.
 
 ## Resolution, coordinates and provenance
 

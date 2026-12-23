@@ -1,10 +1,12 @@
 """Serve the release UI and supervise a local sheet worker."""
 
+import argparse
 import logging
 import os
 import threading
 from pathlib import Path
 
+import psycopg
 import uvicorn
 
 from app import store, worker
@@ -48,4 +50,20 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--temporary",
+        action="store_true",
+        help="Use a disposable PostgreSQL schema and upload directory.",
+    )
+    args = parser.parse_args()
+    try:
+        if args.temporary:
+            with store.temporary_workspace():
+                main()
+        else:
+            main()
+    except psycopg.OperationalError as exc:
+        raise SystemExit(
+            "Cannot connect to PostgreSQL. Start the server and check the folio database and FOLIO_DATABASE_URL."
+        ) from exc

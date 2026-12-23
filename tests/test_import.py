@@ -7,10 +7,9 @@ from app import api, store
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(store, "ROOT", tmp_path)
-    store.init()
-    return TestClient(api.app)
+def client():
+    with store.temporary_workspace(), TestClient(api.app) as c:
+        yield c
 
 
 def upload(c, name="Fixture-A.pdf"):
@@ -59,13 +58,19 @@ def test_interrupted_sheet_recovers_without_duplicate_rows(client):
 
     assert worker.step()
     with store.db() as d:
-        assert d.execute("select count(*) from records where sheet=2").fetchone()[0] > 0
+        assert (
+            d.execute("select count(*) as n from records where sheet=2").fetchone()["n"]
+            > 0
+        )
         d.execute("update jobs set lease=0 where state='running'")
     assert worker.step()
     assert not worker.step()
     with store.db() as d:
-        assert d.execute("select count(*) from parts").fetchone()[0] == 8
-        assert d.execute("select attempt from jobs where sheet=1").fetchone()[0] == 2
+        assert d.execute("select count(*) as n from parts").fetchone()["n"] == 8
+        assert (
+            d.execute("select attempt from jobs where sheet=1").fetchone()["attempt"]
+            == 2
+        )
 
 
 def test_reject_over_page_limit(client):

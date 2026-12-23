@@ -1,15 +1,12 @@
 """Create a standalone report exclusively from the packaged synthetic inputs."""
 
-from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import api, store, worker
 
-with TemporaryDirectory() as folder:
-    store.ROOT = Path(folder)
-    store.init()
+with store.temporary_workspace():
     name = "Fixture plate"
     api.demo(name)
     while worker.step():

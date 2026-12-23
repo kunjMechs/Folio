@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -161,7 +162,7 @@ def scan(im, region):
                     ).hexdigest(),
                     run,
                 )
-                if (store.ROOT / "review.sqlite").exists()
+                if os.getenv("FOLIO_OCR_CACHE") == "1"
                 else run()
             )
             for u, v, m, n, t in found:
@@ -340,9 +341,7 @@ def outline_records(image, native, render_again):
             + hashlib.sha256(a.tobytes() + str(a.shape).encode()).hexdigest()
         )
         run = lambda: ocr(np.rot90(a, angle), 11)
-        return (
-            store.cached(key, run) if (store.ROOT / "review.sqlite").exists() else run()
-        )
+        return store.cached(key, run) if os.getenv("FOLIO_OCR_CACHE") == "1" else run()
 
     # A separate dark-ink pass suppresses pale leaders and construction lines.
     horizontal = []

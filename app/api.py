@@ -11,6 +11,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -83,19 +84,19 @@ def ingest(project, inputs, second=None):
         with store.db() as d:
             for pages in batches:
                 i = d.execute(
-                    "insert into revisions(project,name) values(?,?)",
+                    "insert into revisions(project,name) values(%s,%s) returning id",
                     (project, pages[0][0]),
-                ).lastrowid
+                ).fetchone()["id"]
                 for original, *page in pages:
                     s = d.execute(
-                        "insert into sheets(revision,path,page,w,h,digest) values(?,?,?,?,?,?)",
+                        "insert into sheets(revision,path,page,w,h,digest) values(%s,%s,%s,%s,%s,%s) returning id",
                         (i, *page),
-                    ).lastrowid
+                    ).fetchone()["id"]
                     d.execute(
-                        "insert into source_files(sheet,name) values (?,?)",
+                        "insert into source_files(sheet,name) values (%s,%s)",
                         (s, original),
                     )
-                    d.execute("insert into jobs(sheet) values(?)", (s,))
+                    d.execute("insert into jobs(sheet) values(%s)", (s,))
                 ids.append(i)
         return {"revision_id": ids[0], "run_id": ids[0], "revision_ids": ids}
     except Exception as e:
@@ -129,8 +130,12 @@ def health():
     except (OSError, subprocess.SubprocessError):
         ocr = False
     with store.db() as d:
-        jobs = dict(d.execute("select state,count(*) from jobs group by state"))
+        jobs = {
+            r["state"]: r["n"]
+            for r in d.execute("select state,count(*) as n from jobs group by state")
+        }
     return {
+        "database": "postgresql",
         "ocr": ocr,
         "jobs": jobs,
         "vision_configured": bool(vision.configuration()[0]),
@@ -141,7 +146,7 @@ def health():
 def projects():
     with store.db() as d:
         return [
-            r[0]
+            r["project"]
             for r in d.execute(
                 "select project from revisions group by project order by max(id) desc"
             )
@@ -164,18 +169,19 @@ def project_data(project: str):
         rev = [
             dict(r)
             for r in d.execute(
-                "select * from revisions where project=? order by id", (project,)
+                "select id,project,name,to_char(created, 'YYYY-MM-DD HH24:MI:SS') as created from revisions where project=%s order by id",
+                (project,),
             )
         ]
         rows = d.execute(
-            "select s.id,s.revision,s.page,s.w,s.h,s.digest,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,j.state,j.error,j.attempt from sheets s join jobs j on s.id=j.sheet join revisions r on s.revision=r.id where r.project=? order by s.id",
+            "select s.id,s.revision,s.page,s.w,s.h,s.digest,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,j.state,j.error,j.attempt from sheets s join jobs j on s.id=j.sheet join revisions r on s.revision=r.id where r.project=%s order by s.id",
             (project,),
         )
         sheets = [dict(r) | {"records": store.records(d, r["id"])} for r in rows]
         logs = [
             dict(r)
             for r in d.execute(
-                "select h.*,s.id as sheet,s.revision,s.page,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,f.box from history h join records f on f.id=h.record join sheets s on s.id=f.sheet join revisions r on r.id=s.revision where r.project=? order by h.id desc",
+                "select h.id,h.record,h.old::text,h.new::text,h.reviewer,h.reason,to_char(h.at, 'YYYY-MM-DD HH24:MI:SS') as at,s.id as sheet,s.revision,s.page,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,f.box from history h join records f on f.id=h.record join sheets s on s.id=f.sheet join revisions r on r.id=s.revision where r.project=%s order by h.id desc",
                 (project,),
             )
         ]
@@ -187,7 +193,7 @@ def retry(s: int):
     with store.db() as d:
         require(
             d.execute(
-                "update jobs set state='queued',attempt=0,error=NULL where sheet=? and state='failed'",
+                "update jobs set state='queued',attempt=0,error=NULL where sheet=%s and state='failed'",
                 (s,),
             ).rowcount
         )
@@ -195,7 +201,7 @@ def retry(s: int):
 
 def sheet(s):
     with store.db() as d:
-        return require(d.execute("select * from sheets where id=?", (s,)).fetchone())
+        return require(d.execute("select * from sheets where id=%s", (s,)).fetchone())
 
 
 @app.get("/api/image/{s}")
@@ -260,9 +266,10 @@ def annotate(sid: int, e: Annotation):
         422,
     )
     with store.db() as d:
-        d.execute("begin immediate")
         job = require(
-            d.execute("select state from jobs where sheet=?", (sid,)).fetchone()
+            d.execute(
+                "select state from jobs where sheet=%s for update", (sid,)
+            ).fetchone()
         )
         require(job["state"] == "done", "Wait for extraction to finish.", 409)
         require(
@@ -276,12 +283,12 @@ def annotate(sid: int, e: Annotation):
         i = store.add(
             d, sid, dict(kind=e.kind, box=e.box, method="Manual", fields=e.fields)
         )
-        d.execute("update records set original='{}',version=1 where id=?", (i,))
+        d.execute("update records set original='{}',version=1 where id=%s", (i,))
         if e.kind == "bom":
             store.relink(d, sid)
         d.execute(
-            "insert into history(record,old,new,reviewer,reason) values(?,?,?,?,?)",
-            (i, "{}", json.dumps(e.fields), e.reviewer, e.reason),
+            "insert into history(record,old,new,reviewer,reason) values(%s,%s,%s,%s,%s)",
+            (i, Jsonb({}), Jsonb(e.fields), e.reviewer, e.reason),
         )
     return {"id": i}
 
@@ -289,32 +296,41 @@ def annotate(sid: int, e: Annotation):
 @app.patch("/api/records/{i}")
 def edit(i: int, e: Edit):
     with store.db() as d:
-        d.execute("begin immediate")
-        row = require(d.execute("select * from records where id=?", (i,)).fetchone())
+        # Serialize edits within one sheet since a parent edit may relink siblings.
+        require(
+            d.execute(
+                "select sheet from jobs where sheet=(select sheet from records where id=%s) for update",
+                (i,),
+            ).fetchone()
+        )
+        row = require(
+            d.execute("select * from records where id=%s for update", (i,)).fetchone()
+        )
         require(
             e.version == row["version"], "Record changed. Reload before editing.", 409
         )
         require(
-            e.fields.keys() == json.loads(row["fields"]).keys()
+            e.fields.keys() == row["fields"].keys()
             and all(len(v) <= 1000 for v in e.fields.values()),
             "Invalid fields",
             422,
         )
         require(
-            e.fields != json.loads(row["fields"]) and any(e.fields.values()),
+            e.fields != row["fields"] and any(e.fields.values()),
             "Change a value before saving.",
             422,
         )
-        new = json.dumps(e.fields)
+        new = Jsonb(e.fields)
         d.execute(
-            "update records set fields=?,version=version+1,flag=0 where id=?", (new, i)
+            "update records set fields=%s,version=version+1,flag=0 where id=%s",
+            (new, i),
         )
         if row["kind"] == "bom":
             store.part(d, i, e.fields)
             store.relink(d, row["sheet"])
         d.execute(
-            "insert into history(record,old,new,reviewer,reason) values(?,?,?,?,?)",
-            (i, row["fields"], new, e.reviewer, e.reason),
+            "insert into history(record,old,new,reviewer,reason) values(%s,%s,%s,%s,%s)",
+            (i, Jsonb(row["fields"]), new, e.reviewer, e.reason),
         )
     return {"version": e.version + 1}
 
@@ -326,9 +342,9 @@ def diff(a: int, b: int, confirmed: bool = False):
         left, right = [store.records(d, i) for i in (a, b)]
         require(
             d.execute(
-                "select count(*) from jobs where sheet in (?,?) and state='done'",
+                "select count(*) as n from jobs where sheet in (%s,%s) and state='done'",
                 (a, b),
-            ).fetchone()[0]
+            ).fetchone()["n"]
             == 2,
             "Sheets not ready",
             409,
@@ -344,9 +360,9 @@ def diff(a: int, b: int, confirmed: bool = False):
                 }
                 label = fields.get("sheet")
                 count = d.execute(
-                    "select count(*) from records r join sheets s on s.id=r.sheet where s.revision=? and json_extract(r.fields,'$.sheet')=?",
+                    "select count(*) as n from records r join sheets s on s.id=r.sheet where s.revision=%s and r.fields->>'sheet'=%s",
                     (s["revision"], label),
-                ).fetchone()[0]
+                ).fetchone()["n"]
                 return fields.get("part"), label, count
 
             first = identity(x, left)
@@ -387,9 +403,9 @@ def tile(s: int, z: int, x: int, y: int):
 @app.get("/api/crop/{i}")
 def evidence(i: int):
     with store.db() as d:
-        r = require(d.execute("select * from records where id=?", (i,)).fetchone())
+        r = require(d.execute("select * from records where id=%s", (i,)).fetchone())
     src = sheet(r["sheet"])
-    l, t, u, v = json.loads(r["box"])
+    l, t, u, v = r["box"]
     area = (max(0, l - 0.009), max(0, t - 0.009), min(1, u + 0.009), min(1, v + 0.009))
     return Response(
         drawing.png(drawing.render(src["path"], src["page"], 2600, area)),
@@ -406,8 +422,8 @@ def transcribe(i: int):
         503,
     )
     with store.db() as d:
-        r = require(d.execute("select * from records where id=?", (i,)).fetchone())
-    box = json.loads(r["box"])
+        r = require(d.execute("select * from records where id=%s", (i,)).fetchone())
+    box = r["box"]
     require((box[2] - box[0]) * (box[3] - box[1]) < 0.20, "Region too large", 422)
     crop = evidence(i).body
     try:

@@ -8,7 +8,17 @@ Review two drawing revisions in a browser, trace a changed value back to its sou
 
 ## Start from the ZIP
 
-Unzip the folder. From inside `Folio`, use [uv](https://docs.astral.sh/uv/getting-started/installation/) to run the bundled viewer, API, local database and worker.
+Unzip the folder. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and start a local PostgreSQL server. The tested database version is PostgreSQL 17.10. On a new Homebrew installation, use `brew install postgresql@17` and `brew services start postgresql@17`. Use the PostgreSQL command line tools on your PATH.
+
+On the first run, create an empty database owned by your local PostgreSQL login. Skip this step if your Folio database already exists.
+
+```sh
+createdb folio
+```
+
+By default, Folio connects to `dbname=folio` using your normal PostgreSQL connection settings. To select a dedicated login or a different database, set `FOLIO_DATABASE_URL` in the server environment or a private `.env` in the project root. For example, with an existing local login named `folio_app`, use `FOLIO_DATABASE_URL=postgresql://folio_app@127.0.0.1:5432/folio`. Supply authentication through the local PostgreSQL configuration or a private password file. The login needs permission to create tables in the database. Tests and packaging also create temporary schemas.
+
+From inside `Folio`, start the viewer, API and worker. The launcher initializes the schema automatically.
 
 ```sh
 uv run --frozen python folio.py
@@ -43,10 +53,9 @@ Select a record and choose **Suggest from crop · cloud**. For a detected four-c
 
 ## Rebuild from source and verify
 
-For a source checkout or a frontend change, install [Node.js with npm](https://nodejs.org/en/download), uv and Tesseract. Tested with Node 26, npm 11 and Tesseract 5.5.2. From the project root on macOS, run `./scripts/setup` to install locked dependencies and build the viewer. Run `./scripts/start` to serve it.
+For a source checkout or a frontend change, follow the PostgreSQL setup above and install [Node.js with npm](https://nodejs.org/en/download), uv and Tesseract. Tested with Node 26, npm 11 and Tesseract 5.5.2. From the project root on macOS, run `./scripts/setup` to install locked dependencies and build the viewer. Run `./scripts/start` to serve it.
 
 Run the checks after setup. The first two commands exercise the Python pipeline. The browser suite uses a separate server and temporary workspace.
-
 
 ```sh
 uv run pytest -q
@@ -56,4 +65,8 @@ npm --prefix web test
 
 To rebuild the release, run `uv run python tools/package.py`. This compiles the frontend and regenerates the sample report from isolated fixture data. The browser tests require Google Chrome and port 8049. They use temporary storage. See [test results](TEST_RESULTS.md) for the public industrial drawing checks, opt-in live tests and missed values. The [architecture](ARCHITECTURE.md) explains the design and its limits. Bundled samples are synthetic. No manufacturing approvals are implied.
 
-Uploads, OCR caches and history remain in .data. Set REVIEW_HOME to a new empty directory before launch for a separate workspace. Reimport older scans into a new project to apply updated extraction rules while preserving prior edits. To reset, stop the server and move the old directory to private backup storage. Never publish it. This single-user local prototype has no authentication. Use trusted files only.
+## Storage and backup
+
+PostgreSQL stores revisions, extraction records, parts, corrections, jobs and cached results. Original files stay under `.data` or the directory named by `REVIEW_HOME`. Their absolute paths are saved in the database. Back up both the database and uploads together. Keep these and the private `.env` out of shared archives.
+
+To try a clean workspace, run `uv run --frozen python folio.py --temporary` and exit with Ctrl+C. This uses a disposable PostgreSQL schema and upload directory. For a separate persistent workspace, select a different database and upload directory together. This single-user application has no user authentication. Keep it on loopback and use trusted files.

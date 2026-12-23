@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import subprocess
 import sys
 import time
@@ -17,6 +18,7 @@ def step():
     try:
         p = subprocess.run(
             [sys.executable, "-m", "app.extract", job["path"], str(job["page"])],
+            env=dict(os.environ, FOLIO_OCR_CACHE="1"),
             capture_output=True,
             timeout=270,
         )

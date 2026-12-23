@@ -4,7 +4,7 @@
 
 | Purpose | Tool | Verification |
 | --- | --- | --- |
-| Local processing | Python 3.12 via [uv](https://docs.astral.sh/uv/getting-started/installation/), built-in SQLite and [Tesseract](https://formulae.brew.sh/formula/tesseract) | Query an in-memory database and read a known English crop in the project environment. |
+| Local processing | Python 3.12 via [uv](https://docs.astral.sh/uv/getting-started/installation/), PostgreSQL and [Tesseract](https://formulae.brew.sh/formula/tesseract) | Query a local PostgreSQL database and read a known English crop in the project environment. |
 | Browser interface | [Node.js and npm](https://nodejs.org/en/download), browser | Install the locked dependencies, build and reopen the local viewer with external traffic disabled. |
 | Mechanical reference | [FreeCAD official download](https://www.freecad.org/download/) | Optional for authors. Choose macOS Apple Silicon on an ARM Mac. Inspect a model and compare the exported drawing in an independent viewer. |
 | Difficult regions | Local OCR with optional cloud vision | Compare identical labeled crops, record requests, latency and field errors. Never send private drawings as test data. |

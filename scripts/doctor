@@ -4,4 +4,7 @@ uv --version
 node -v
 npm -v
 tesseract --list-langs | grep -x eng
-uv run --no-project --python 3.12 python -c 'import sqlite3; print(sqlite3.connect(":memory:").execute("select sqlite_version()").fetchone())'
+uv run --frozen python -c 'from app import store
+with store.db() as d:
+    print("PostgreSQL", d.info.parameter_status("server_version"), d.info.dbname)
+    assert d.execute("SELECT 1 AS ok").fetchone()["ok"] == 1'
