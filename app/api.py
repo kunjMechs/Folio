@@ -58,18 +58,23 @@ def ingest(project, inputs):
                     "Check aspect ratio and 50-sheet limit",
                     422,
                 )
-                pages.append((str(path), idx, w, h, digest.hexdigest()))
+                pages.append(
+                    (Path(name).name, str(path), idx, w, h, digest.hexdigest())
+                )
         require(pages, "Empty upload", 422)
         with store.db() as d:
             i = d.execute(
                 "insert into revisions(project,name) values(?,?)",
                 (project, Path(inputs[0][0]).name),
             ).lastrowid
-            for page in pages:
+            for original, *page in pages:
                 s = d.execute(
                     "insert into sheets(revision,path,page,w,h,digest) values(?,?,?,?,?,?)",
                     (i, *page),
                 ).lastrowid
+                d.execute(
+                    "insert into source_files(sheet,name) values (?,?)", (s, original)
+                )
                 d.execute("insert into jobs(sheet) values(?)", (s,))
         return {"revision_id": i, "run_id": i}
     except Exception as e:
@@ -115,7 +120,7 @@ def project_data(project: str):
             )
         ]
         rows = d.execute(
-            "select s.id,s.revision,s.page,s.w,s.h,s.digest,j.state,j.error,j.attempt from sheets s join jobs j on s.id=j.sheet join revisions r on s.revision=r.id where r.project=? order by s.id",
+            "select s.id,s.revision,s.page,s.w,s.h,s.digest,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,j.state,j.error,j.attempt from sheets s join jobs j on s.id=j.sheet join revisions r on s.revision=r.id where r.project=? order by s.id",
             (project,),
         )
         sheets = [dict(r) | {"records": store.records(d, r["id"])} for r in rows]
@@ -244,11 +249,11 @@ def diff(a: int, b: int, confirmed: bool = False):
                 "Verify part and sheet identifiers and confirm the pair.",
                 409,
             )
-    key = f"diff4:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
+    key = f"diff5:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
     return store.cached(
         key,
         lambda: compare.visual(
-            x, y, [r["box"] for r in left + right if r["method"] == "OCR"]
+            x, y, [r["box"] for r in left + right if r["method"].endswith("OCR")]
         ),
     ) | dict(changes=compare.semantic(left, right))
 
@@ -294,11 +299,10 @@ def evidence(i: int):
 
 @app.post("/api/vision/{i}")
 def transcribe(i: int):
-    key = os.getenv("GEMINI_API_KEY")
-    model = os.getenv("GEMINI_MODEL")
+    key, model = vision.configuration()
     require(
         key and model,
-        "Configure GEMINI_API_KEY and GEMINI_MODEL to enable cloud suggestions.",
+        "Set GEMINI_API_KEY in the local .env file to enable optional cloud suggestions.",
         503,
     )
     with store.db() as d:
@@ -306,7 +310,7 @@ def transcribe(i: int):
     s = sheet(r["sheet"])
     box = json.loads(r["box"])
     require((box[2] - box[0]) * (box[3] - box[1]) < 0.20, "Region too large", 422)
-    crop = drawing.png(drawing.render(s["path"], s["page"], 2400, tuple(box)))
+    crop = evidence(i).body
     try:
         return {
             "text": store.cached(
@@ -316,6 +320,46 @@ def transcribe(i: int):
         }
     except Exception:
         raise HTTPException(503, "Vision unavailable. Verify manually or retry later.")
+
+
+@app.post("/api/table/{sid}")
+def check_table(sid: int):
+    """One candidate per anchored row. Only the correction endpoint writes records."""
+    s = sheet(sid)
+    with store.db() as d:
+        rows = [r for r in store.records(d, sid) if r["method"] == "Table OCR"]
+    require(1 <= len(rows) <= 40, "Select one detected table of up to 40 rows.", 422)
+    from .extract import bounds
+
+    box = bounds([r["box"] for r in rows])
+    require(
+        (box[2] - box[0]) * (box[3] - box[1]) < 0.25
+        and all(
+            abs(r["box"][0] - box[0]) < 0.01 and abs(r["box"][2] - box[2]) < 0.01
+            for r in rows
+        ),
+        "Review individually. Selected table is too large or split.",
+        422,
+    )
+    require(
+        all(abs(u["box"][3] - v["box"][1]) < 0.002 for u, v in zip(rows, rows[1:])),
+        "Table is discontinuous. Review individually.",
+        422,
+    )
+    key, model = vision.configuration()
+    require(key, "Set GEMINI_API_KEY in the local .env file for cloud review.", 503)
+    crop = drawing.png(drawing.render(s["path"], s["page"], 3100, tuple(box)))
+    try:
+        candidates = store.cached(
+            "table-v1:" + model + str(len(rows)) + hashlib.sha256(crop).hexdigest(),
+            lambda: vision.read_table(len(rows), crop, key, model),
+        )
+    except Exception:
+        raise HTTPException(
+            503,
+            "Could not verify one response per row. Retry later or review manually.",
+        )
+    return {r["id"]: candidate for r, candidate in zip(rows, candidates, strict=True)}
 
 
 @app.post("/api/model")
@@ -369,7 +413,6 @@ def export(project: str, fmt: str, a: int = 0, b: int = 0, confirmed: bool = Fal
     data = project_data(project)
     sheets = {s["id"]: s for s in data["sheets"]}
     require(sheets and (not a or a in sheets) and (not b or b in sheets))
-    names = {r["id"]: r["name"] for r in data["revisions"]}
     state = (
         "Incomplete"
         if any(s["state"] != "done" for s in sheets.values())
@@ -406,7 +449,7 @@ def export(project: str, fmt: str, a: int = 0, b: int = 0, confirmed: bool = Fal
                 if r["kind"] != "bom":
                     continue
                 vals = [
-                    names[s["revision"]],
+                    s["source_name"],
                     s["revision"],
                     s["id"],
                     s["page"] + 1,
@@ -437,7 +480,7 @@ def export(project: str, fmt: str, a: int = 0, b: int = 0, confirmed: bool = Fal
             if sid:
                 s = sheets[sid]
                 r = sheet(sid)
-                content += f"<b>{esc(names[s['revision']])} · page {s['page'] + 1}</b> "
+                content += f"<b>{esc(s['source_name'])} · page {s['page'] + 1}</b> "
         if "comparison" in data:
             comp = data["comparison"]
             if not comp["aligned"]:
@@ -466,7 +509,7 @@ def export(project: str, fmt: str, a: int = 0, b: int = 0, confirmed: bool = Fal
                             + '"></div>'
                         )
         for sid, s in sheets.items():
-            content += f"<h2>{esc(names[s['revision']])} · sheet ID {sid} · {s['state']}</h2><table>"
+            content += f"<h2>{esc(s['source_name'])} · sheet ID {sid} · {s['state']}</h2><table>"
             for r in s["records"]:
                 content += (
                     "<tr><td>"

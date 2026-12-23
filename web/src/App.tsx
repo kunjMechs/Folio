@@ -34,6 +34,12 @@ const sheetName = (s: any) =>
 const blank = { sheets: [], revisions: [], history: [] };
 function App() {
   const [suggestion, V] = useState("");
+  const [cloudRows, setRows] = useState<Record<number, Record<string, string>>>(
+    {},
+  );
+  const [reading, setReading] = useState(false);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+
   const [project, P] = useState(""),
     [list, L] = useState<string[]>([]),
     [data, D] = useState<any>(blank),
@@ -184,6 +190,7 @@ function App() {
   function pick(m: any) {
     S(sel === m ? null : m);
     if (m.r) {
+      setDraft(m.r.fields);
       I(m.r);
       V("");
       U("edit");
@@ -371,7 +378,10 @@ function App() {
                 {ss.map((s, j) => (
                   <option key={s.id} value={i ? s.id : j}>
                     {i || single ? "B" : "A"} · Sheet{" "}
-                    {sheetName(s) || number(j + 1)} / p{j + 1}
+                    {sheetName(s) || number(j + 1)} / p{s.page + 1}
+                    {ss.some((x) => x.source_name !== ss[0].source_name)
+                      ? " · " + s.source_name
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -462,6 +472,36 @@ function App() {
                       Revision {mode === "A" ? "A" : "B"} · Select a field to
                       review
                     </p>
+                    {activeTab === "BOM" &&
+                      records.some((r: any) => r.method === "Table OCR") && (
+                        <button
+                          type="button"
+                          disabled={reading}
+                          onClick={async () => {
+                            if (
+                              !confirm(
+                                "Send only the detected parts-table rows to Gemini? Suggestions remain separate until you save a correction.",
+                              )
+                            )
+                              return;
+                            setReading(true);
+                            try {
+                              const result = await api("table/" + current.id, {
+                                method: "POST",
+                              });
+                              setRows((old) => ({ ...old, ...result }));
+                            } catch (e) {
+                              fail(e);
+                            } finally {
+                              setReading(false);
+                            }
+                          }}
+                        >
+                          {reading
+                            ? "Reading table…"
+                            : "Check table with Gemini"}
+                        </button>
+                      )}
                     <input
                       placeholder="Filter records"
                       aria-label="Filter"
@@ -520,6 +560,12 @@ function App() {
                                 : (Object.values(f)[0] as string)}{" "}
                               · {m.r.version ? "Edited" : m.r.method}
                               {m.r.flag ? " · Verify" : ""}
+                              {cloudRows[m.r.id] && (
+                                <small>
+                                  Gemini · {cloudRows[m.r.id].name} · Qty{" "}
+                                  {cloudRows[m.r.id].qty}
+                                </small>
+                              )}
                             </small>
                           ) : (
                             <small>
@@ -578,26 +624,54 @@ function App() {
                   {editing.method} · Original value ·{" "}
                   {Object.values(editing.original).join(" / ")}
                 </p>
+                {cloudRows[editing.id] && (
+                  <div className="proposal">
+                    <strong>Gemini suggestion · verify against crop</strong>
+                    <p>{Object.values(cloudRows[editing.id]).join(" / ")}</p>
+                    <button
+                      type="button"
+                      onClick={() => setDraft(cloudRows[editing.id])}
+                    >
+                      Copy to draft
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraft(editing.fields)}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
                 {Object.entries(editing.fields).map(([k, v]: any) => (
                   <label key={k}>
                     {cap(k)}
-                    <input name={k} defaultValue={v} />
+                    <input
+                      name={k}
+                      value={draft[k] ?? v}
+                      onChange={(e) =>
+                        setDraft({ ...draft, [k]: e.target.value })
+                      }
+                    />
                   </label>
                 ))}
                 <button
                   type="button"
+                  disabled={reading}
                   onClick={() => {
                     if (
                       confirm(
                         "Send only the selected region to Gemini for transcription?",
                       )
-                    )
+                    ) {
+                      setReading(true);
                       api("vision/" + editing.id, { method: "POST" })
                         .then((r) => V(r.text))
-                        .catch(fail);
+                        .catch(fail)
+                        .finally(() => setReading(false));
+                    }
                   }}
                 >
-                  Suggest from crop · cloud
+                  {reading ? "Reading crop…" : "Suggest from crop · cloud"}
                 </button>
                 {suggestion && <p>Unverified · {suggestion}</p>}
                 <label>

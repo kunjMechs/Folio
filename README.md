@@ -25,7 +25,13 @@ Open [Folio](http://127.0.0.1:8042). Set PORT to change the loopback port. After
 
 Optional **STEP** opens a separate 25 MB preview with orbit, zoom, bounds and solid count. Tested with [FreeCAD](https://www.freecad.org/download/) 26.3 on Apple Silicon. The bridge uses the bundled Python under /Applications/FreeCAD.app/Contents/Resources. Set FREECAD_RESOURCES for a different bundle location. Try samples/Plate-B.step.
 
-Optional vision requires GEMINI_API_KEY and GEMINI_MODEL in the server environment. Selecting **Suggest from crop** and confirming transfers that region to Gemini. Never enable it for confidential drawings without authorization. Suggestions require human review.
+## Optional Gemini review
+
+The walkthrough runs offline after setup. To enable suggestions, create a private `.env` alongside this README. Use one line for `GEMINI_API_KEY` with your own value after an equals sign. The tested model setting is `GEMINI_MODEL=gemini-4-hydrogen`. Server environment variables take precedence. Keep the file private and outside shared archives.
+
+Select a record and choose **Suggest from crop · cloud**. For a detected four-column scanned parts list, open **BOM → Check table with Gemini**. Confirming sends the cropped region, including any visible surrounding text, to Google. Only use content you are authorized to send. Provider charges and quota limits may apply. Compare the unverified suggestion with the original. **Copy to draft** fills the form. Only saving a correction changes the record and adds a history entry.
+
+![An unverified Gemini suggestion next to a scanned bore tolerance](docs/vision.png)
 
 ## Verification
 
@@ -35,6 +41,6 @@ uv run python tools/score.py
 npm --prefix web test
 ```
 
-The browser tests require Google Chrome and port 8049. They use temporary storage. See [test results](TEST_RESULTS.md) and [architecture](ARCHITECTURE.md) for real limitations. Sample inputs are synthetic. No manufacturing approvals are implied.
+The browser tests require Google Chrome and port 8049. They use temporary storage. See [test results](TEST_RESULTS.md) for the public industrial drawing checks, opt-in live tests and missed values. The [architecture](ARCHITECTURE.md) explains the design and its limits. Bundled samples are synthetic. No manufacturing approvals are implied.
 
-Uploads, OCR caches and history remain in .data. Set REVIEW_HOME to a new empty directory before launch for a separate workspace. To reset, stop both processes and move the old directory to private backup storage. Never publish it. This single-user local prototype has no authentication. Use trusted files only.
+Uploads, OCR caches and history remain in .data. Set REVIEW_HOME to a new empty directory before launch for a separate workspace. Reimport older scans into a new project to apply updated extraction rules while preserving prior edits. To reset, stop both processes and move the old directory to private backup storage. Never publish it. This single-user local prototype has no authentication. Use trusted files only.

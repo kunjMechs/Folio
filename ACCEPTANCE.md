@@ -1,6 +1,6 @@
 # Drawing review acceptance checks
 
-This is a proposed test plan. All checks are pending. The requirements describe capabilities. The examples, numerical thresholds and build order below are engineering choices.
+This plan lists the original checks and additional engineering targets. See [the verification record](TEST_RESULTS.md) for measured results and remaining gaps. The requirements describe capabilities. The examples, numerical thresholds and build order below are engineering choices.
 
 ## Build order
 

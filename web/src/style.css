@@ -527,3 +527,20 @@ article {
     padding: 4px;
   }
 }
+.proposal {
+  background: #e9f7f5;
+  border-radius: 8px;
+  padding: 12px;
+}
+.proposal button {
+  border: 1px solid #b7d7d3;
+  background: white;
+  margin-right: 6px;
+}
+.row small small {
+  color: #00695c;
+}
+button:disabled {
+  opacity: 0.62;
+  cursor: progress;
+}

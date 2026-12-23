@@ -35,22 +35,28 @@ def evaluate(path, page, want):
 
 if __name__ == "__main__":
     truth = json.loads(Path("samples/expected.json").read_text())
-    clean = []
+    failures = []
     for rev, exp in truth.items():
         want = {k: v for k, v in exp.items() if k not in ["qty", "sheet"]} | dict(
             qty2=exp["qty"], revision=rev, scale="NTS", units="mm"
         )
-        clean.append(evaluate("Fixture-" + rev + ".pdf", exp["sheet"] - 1, want))
-        evaluate("Scan-" + rev + ".png", 0, want)
-    evaluate("Scan-A.jpg", 0, dict(qty2="4", part="FP-120", tolerance="Ø12 ±0.10"))
-    evaluate("Mixed.pdf", 0, dict(part="M-4", qty2="4"))
-    evaluate(
-        "Heldout.pdf",
-        0,
-        dict(part="SP-07", revision="C", units="mm", tolerance="Ø24 ±0.2", qty1="12"),
+        failures.append(evaluate("Fixture-" + rev + ".pdf", exp["sheet"] - 1, want))
+        failures.append(evaluate("Scan-" + rev + ".png", 0, want))
+    failures.append(
+        evaluate("Scan-A.jpg", 0, dict(qty2="4", part="FP-120", tolerance="Ø12 ±0.10"))
+    )
+    failures.append(evaluate("Mixed.pdf", 0, dict(part="M-4", qty2="4")))
+    failures.append(
+        evaluate(
+            "Heldout.pdf",
+            0,
+            dict(
+                part="SP-07", revision="C", units="mm", tolerance="Ø24 ±0.2", qty1="12"
+            ),
+        )
     )
     print(
         "Peak RSS in platform units", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     )
-    if any(clean):
+    if any(failures):
         sys.exit(1)

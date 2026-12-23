@@ -1,0 +1,277 @@
+[
+  {
+    "url": "https://www.hammfg.com/files/parts/pdf/1590B.pdf",
+    "sha256": "11d4fb727114418b23e12b95fde08470548897f0e6803336d558490ce3fea335",
+    "pages": [
+      {
+        "part": "1590B",
+        "units": "mm",
+        "text": [
+          "112.40",
+          "60.50",
+          "102.10",
+          "31.00",
+          "107.58",
+          "56.50",
+          "96.10",
+          "103.46"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://datasheets.raspberrypi.com/hq-camera/hq-camera-mechanical-drawing.pdf",
+    "sha256": "ddc86db6cf25fdf2fdd15fc14f15b1d59737e07edbcd70317b2fbbfc3d9f5886",
+    "pages": [
+      {
+        "units": "mm",
+        "text": [
+          "ø22.4",
+          "ø36",
+          "ø30.75",
+          "ø2.5",
+          "10.16",
+          "0.8",
+          "1.4",
+          "5.8",
+          "13.97",
+          "7.62",
+          "5.02",
+          "5.71",
+          "18.58",
+          "10.35",
+          "8.5",
+          "2.75"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://cdn-shop.adafruit.com/datasheets/18072.pdf",
+    "sha256": "bbd1faaad7d755f3381856daeb68f9229aa1e8ed32f998046992a6fe0f5edf59",
+    "pages": [
+      {
+        "drawing": "18072",
+        "revision": "A1",
+        "sheet": "1/1",
+        "units": "mm",
+        "scale": "NONE",
+        "text": [
+          "2.50±0.10",
+          "2.54±0.10",
+          "7.73±0.20",
+          "7.73±0.20",
+          "18.00±0.20",
+          "2.54",
+          "0.64"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://cdn-shop.adafruit.com/datasheets/1833_MicroB_20329.pdf",
+    "sha256": "2aafc624cf472d8f9df5bee6576aa1b919e529d2eac858754276e248758ad9c4",
+    "pages": [
+      {
+        "drawing": "20329",
+        "revision": "A3",
+        "sheet": "1/2",
+        "units": "mm",
+        "scale": "NONE",
+        "text": [
+          "2.55±0.10",
+          "7.20",
+          "6.60",
+          "1.85",
+          "7.5",
+          "0.65",
+          "2.70",
+          "0.30"
+        ]
+      },
+      {
+        "drawing": "20329",
+        "revision": "A3",
+        "sheet": "2/2",
+        "units": "mm",
+        "scale": "NONE",
+        "text": [
+          "12.00",
+          "24.00",
+          "29.0"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://cdn-shop.adafruit.com/datasheets/19963.pdf",
+    "sha256": "ece1386ada2be17a138a8e50219f9d275b4e58ae78b22cfec41d1168f5dc2f32",
+    "pages": [
+      {
+        "drawing": "19963",
+        "revision": "A4",
+        "sheet": "1/1",
+        "units": "mm",
+        "scale": "NONE",
+        "text": [
+          "7.0",
+          "2.1",
+          "8.5",
+          "3.4",
+          "3.5"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://www.hammfg.com/files/parts/pdf/1590B2.pdf",
+    "sha256": "039ad59d9c2e3927a68cbe4cb70a2ed1de1b1f0340073f8e50b1b6867bfb381d",
+    "pages": [
+      {
+        "part": "1590B2",
+        "units": "mm",
+        "text": [
+          "112.40",
+          "33.50",
+          "37.50",
+          "55.17",
+          "91.46",
+          "39.94",
+          "107.43",
+          "106.77"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://datasheets.raspberrypi.com/rpi/raspberry-pi-b-plus-mechanical-drawing.pdf",
+    "sha256": "42e182e977d1b360092535e9b45ab665b5ff5d1421850848c94ed64a78b65e05",
+    "pages": [
+      {
+        "author": "James Adams",
+        "date": "07/03/2014",
+        "text": [
+          "85",
+          "58",
+          "29",
+          "49",
+          "28",
+          "56",
+          "47",
+          "11.5",
+          "3.5",
+          "6.2",
+          "2.75",
+          "53.5",
+          "10.6",
+          "10.25"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://cdn-shop.adafruit.com/datasheets/16188.pdf",
+    "sha256": "526235003bf967b052b884ea952ef168668d8f5ab7208cf6566823379a61a22f",
+    "pages": [
+      {
+        "drawing": "16188",
+        "revision": "A2",
+        "units": "mm",
+        "sheet": "1/1",
+        "scale": "NONE",
+        "text": [
+          "2.54",
+          "0.64",
+          "5.00±0.10",
+          "2.54±0.10",
+          "6.00±0.20",
+          "3.00±0.20",
+          "11.54±0.20"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://cdn-shop.adafruit.com/datasheets/20218.pdf",
+    "sha256": "b748d53bbdbaf244779be2944a97c213dae835805c4781ece9a9b81eb9f4d97f",
+    "pages": [
+      {
+        "drawing": "20218",
+        "revision": "A1",
+        "units": "mm",
+        "sheet": "1/1",
+        "scale": "NONE",
+        "text": [
+          "2.54",
+          "6.60",
+          "2.54±0.05",
+          "5.00±0.15",
+          "8.50±0.15",
+          "10.5±0.20",
+          "2.54±0.10",
+          "2.54±0.20"
+        ]
+      }
+    ]
+  },
+  {
+    "url": "https://www.hammfg.com/files/parts/pdf/1551GFLBK.pdf",
+    "sha256": "59ea96ce8e02cb1e1759f8f39cb76c95827bbd19f854a7cbfbaadc867b07309f",
+    "pages": [
+      {
+        "part": "1551GFL",
+        "units": "mm",
+        "text": [
+          "67.30",
+          "57.80",
+          "38.50",
+          "35.00",
+          "23.50",
+          "R18.30",
+          "16.00",
+          "29.73",
+          "20.00",
+          "44.73",
+          "43.88",
+          "18.50",
+          "28.88",
+          "33.50",
+          "46.00",
+          "32.84",
+          "31.00",
+          "17.84",
+          "44.00",
+          "12.00",
+          "6.25",
+          "R3.00",
+          "29.00"
+        ]
+      }
+    ],
+    "split": "holdout"
+  },
+  {
+    "url": "https://cdn-shop.adafruit.com/datasheets/P1543.pdf",
+    "sha256": "650328d90a77bdb59c2239b9eea295c3de7393611a4839726b3941bff5f32220",
+    "pages": [
+      {
+        "drawing": "00670",
+        "sheet": "1/1",
+        "revision": "A1",
+        "units": "mm",
+        "scale": "NONE",
+        "text": [
+          "2.54",
+          "2.54±0.05",
+          "5.00±0.15",
+          "2.54±0.10",
+          "8.50±0.15",
+          "2.54±0.20",
+          "1.10±0.25",
+          "3.20±0.25"
+        ]
+      }
+    ],
+    "split": "holdout"
+  }
+]
