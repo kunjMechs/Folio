@@ -33,7 +33,7 @@ These checks apply to the chosen design. Keep the source requirements R01–R12 
 
 | Check | Required evidence |
 | --- | --- |
-| Clean launch | Unpack the actual distribution into a fresh path with spaces. Follow the README using locked dependencies. Start without FreeCAD, Docker, a cloud key or an existing database. After setup disable external access, load both samples and restart. |
+| Clean launch | Unpack the actual distribution into a fresh path with spaces. Follow the README using locked dependencies. Create an empty PostgreSQL database and verify automatic schema initialization without FreeCAD, Docker or a cloud key. After setup disable external access, load both samples and restart. |
 | Single input | Upload only A. Inspect its title and BOM, correct a value and reload. Adding B later preserves the correction and raw evidence. |
 | Independent labels | Record manual inspection of exported pages and the source geometry check. Name the tool used. Mark optional FreeCAD and live AI tests as skipped if unused. A skipped test never counts as a pass. |
 | Negative controls | Reject malformed, oversized and unsupported files with clear recovery steps. A mismatched part requires explicit confirmation. Stale edits must preserve the newer correction. |

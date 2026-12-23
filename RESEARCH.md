@@ -9,7 +9,7 @@
 | Mechanical reference | [FreeCAD official download](https://www.freecad.org/download/) | Optional for authors. Choose macOS Apple Silicon on an ARM Mac. Inspect a model and compare the exported drawing in an independent viewer. |
 | Difficult regions | Local OCR with optional cloud vision | Compare identical labeled crops, record requests, latency and field errors. Never send private drawings as test data. |
 
-Docker, Redis, a database server and paid CAD software are unnecessary for the selected local design. A local executable check alone cannot establish that the full project installs or runs.
+The local application requires a running PostgreSQL server. Docker, Redis and paid CAD software are optional. A local executable check alone cannot establish that the full project installs or runs.
 
 ## Mechanical reference experiment
 
