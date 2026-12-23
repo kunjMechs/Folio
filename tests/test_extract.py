@@ -7,3 +7,5 @@ def test_fields():
   assert any(r['fields'].get('qty')==str(4+b*2) for r in rows)
   assert all(0<=min(r['box'])<=max(r['box'])<=1 for r in rows)
   assert any('Ø12' in str(r) for r in rows)
+def test_rotated():
+ assert any(r['fields'].get('text')=='10 ±0.1' for r in extract('samples/Fixture-A.pdf',1))

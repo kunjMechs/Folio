@@ -50,7 +50,7 @@ def parse(ws,method):
  for g in lines(ws):
   raw=text(g)
   names=[w[4].lower().strip(' .:#') for w in g]
-  def col(options):return next((i for i,n in enumerate(names) if n in options.split()),None)
+  def col(options):return next((i for i,n in enumerate(names) if n.split() and n.split()[0] in options.split()),None)
   ii=col('item pos no find');nn=col('part name description component');qq=col('qty quantity qnty');mm=col('material spec specification')
   end=len(g)
   if None not in (ii,nn,mm) and ii<nn<mm and (qq is not None or mm-nn>=3):
@@ -91,7 +91,11 @@ def extract(path,page):
   def norm(r):
    b=fitz.Rect(r)*p.rotation_matrix
    return (b.x0/w,b.y0/h,b.x1/w,b.y1/h)
-  ws=[(*norm(a[:4]),a[4]) for a in p.get_text('words')]
+  ws=[]
+  for block in p.get_text('dict',flags=0)['blocks']:
+   for line in block.get('lines',[]):
+    for span in line['spans']:
+     if span['text'].strip():ws.append((*norm(span['bbox']),span['text'].strip()))
   out=parse(ws,'Vector')
   areas=[norm(a['bbox']) for a in p.get_image_info()] if ws else [(0,0,1,1)]
   for area in set(areas):

@@ -59,3 +59,31 @@ def sheet(s):
 @app.get('/api/image/{s}')
 def image(s:int,width:int=1600):
  r=sheet(s);return Response(drawing.png(drawing.render(r['path'],r['page'],min(5000,max(100,width)))),'image/png')
+
+from . import compare
+from pydantic import BaseModel,Field
+class Edit(BaseModel):
+ version:int
+ fields:dict[str,str]
+ reviewer:str=Field(min_length=1,max_length=100)
+ reason:str=Field(min_length=1,max_length=500)
+@app.patch('/api/records/{i}')
+def edit(i:int,e:Edit):
+ with store.db() as d:
+  d.execute('begin immediate')
+  row=require(d.execute('select * from records where id=?',(i,)).fetchone())
+  require(e.version==row['version'],'Record changed. Reload before editing.',409)
+  require(e.fields.keys()==json.loads(row['fields']).keys() and all(len(v)<=1000 for v in e.fields.values()),'Invalid fields',422)
+  new=json.dumps(e.fields)
+  d.execute('update records set fields=?,version=version+1,flag=0 where id=?',(new,i))
+  if row['kind']=='bom':store.part(d,i,e.fields)
+  d.execute('insert into history(record,old,new,reviewer,reason) values(?,?,?,?,?)',(i,row['fields'],new,e.reviewer,e.reason))
+ return {'version':e.version+1}
+@app.get('/api/compare/{a}/{b}')
+def diff(a:int,b:int):
+ x,y=sheet(a),sheet(b)
+ with store.db() as d:
+  left,right=[store.records(d,i) for i in (a,b)]
+  require(d.execute("select count(*) from jobs where sheet in (?,?) and state='done'",(a,b)).fetchone()[0]==2,'Sheets not ready',409)
+ key=f"diff2:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
+ return store.cached(key,lambda:compare.visual(x,y,[r['box'] for r in left+right if r['method']=='OCR']))|dict(changes=compare.semantic(left,right))
