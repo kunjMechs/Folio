@@ -1,0 +1,12 @@
+*.docx
+.DS_Store
+.venv/
+.env*
+.data/
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/
+test-results/
+*.sqlite*
+.work/
