@@ -1,4 +1,9 @@
-import time, base64, json, httpx, re
+import base64
+import json
+import re
+import time
+
+import httpx
 
 
 def suggest(crop, key, model, transport=None, sleep=time.sleep):

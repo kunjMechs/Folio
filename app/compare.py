@@ -1,8 +1,13 @@
-import cv2 as cv, numpy as np, pymupdf as f
-from .drawing import render
 from math import dist
 
+import cv2 as cv
+import numpy as np
+import pymupdf as f
 
+from .drawing import render, serialized
+
+
+@serialized
 def gray(row):
     im = cv.cvtColor(
         np.array(render(row["path"], row["page"], 1800)), cv.COLOR_RGB2GRAY

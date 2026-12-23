@@ -1,7 +1,11 @@
 """Run with the FreeCAD bundled Python. Inputs and outputs are local files."""
 
-import FreeCAD as cad, Part, json, sys
+import json
+import sys
 from pathlib import Path
+
+import FreeCAD as cad
+import Part
 
 V = cad.Vector
 

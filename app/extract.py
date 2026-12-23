@@ -1,7 +1,14 @@
-import re, subprocess, json, sys, hashlib
+import hashlib
+import json
+import re
+import subprocess
+import sys
 from pathlib import Path
+
+import cv2 as cv
+import numpy as np
 import pymupdf as fitz
-import cv2 as cv, numpy as np
+
 from . import drawing, store
 
 
@@ -143,7 +150,7 @@ def parse(ws, method):
                 qq = mm - 1
             ids = sorted([(ii, "item"), (nn, "name"), (qq, "qty"), (mm, "material")])
             cols = [(g[i][0], k) for i, k in ids]
-            end = mm + 1
+            end = max(mm, qq, nn, ii) + 1
             colmax = g[end][0] - 0.005 if end < len(g) else 1
             g = g[end:]
         elif (

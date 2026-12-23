@@ -1,11 +1,29 @@
-from PIL import Image
-import pymupdf as fitz
 import io
 from pathlib import Path
+
+import pymupdf as fitz
+from PIL import Image
 
 Image.MAX_IMAGE_PIXELS = 100000000
 
 
+from functools import wraps
+from threading import RLock
+
+# PyMuPDF must not be called concurrently from request threads.
+_lock = RLock()
+
+
+def serialized(fn):
+    @wraps(fn)
+    def safe(*a, **kwargs):
+        with _lock:
+            return fn(*a, **kwargs)
+
+    return safe
+
+
+@serialized
 def inspect(path):
     if path.suffix == ".pdf":
         if not path.read_bytes()[:5] == b"%PDF-":
@@ -21,6 +39,7 @@ def inspect(path):
         return [im.size]
 
 
+@serialized
 def render(path, page, width=1500, box=(0, 0, 1, 1)):
     path = Path(path)
     if path.suffix == ".pdf":
@@ -28,7 +47,11 @@ def render(path, page, width=1500, box=(0, 0, 1, 1)):
             p = d[page]
             w, h = p.rect.width, p.rect.height
             clip = fitz.Rect(*(v * s for v, s in zip(box, (w, h, w, h))))
-            scale = min(width / w, 6000 / h) if box == (0, 0, 1, 1) else width / w
+            scale = (
+                min(width / w, 6000 / h)
+                if box == (0, 0, 1, 1)
+                else min(width / w, 6000 / max(0.001, clip.height))
+            )
             pix = p.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=clip)
             return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     with Image.open(path) as im:

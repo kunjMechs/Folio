@@ -1,4 +1,5 @@
 import httpx
+
 from app.vision import suggest
 
 

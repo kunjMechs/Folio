@@ -548,6 +548,17 @@ function App() {
             {modal === "edit" ? (
               <>
                 <h2>Review {editing.kind === "bom" ? "item" : "field"}</h2>
+                <img
+                  alt="Original source region"
+                  src={"/api/crop/" + editing.id}
+                  style={{
+                    marginTop: 16,
+                    width: "100%",
+                    objectFit: "contain",
+                    maxHeight: 110,
+                    border: "1px solid #dce2e8",
+                  }}
+                />
                 <p>
                   {editing.method} · Original value ·{" "}
                   {Object.values(editing.original).join(" / ")}

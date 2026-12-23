@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from app.extract import extract
 
 
@@ -16,3 +17,15 @@ def test_rotated():
         r["fields"].get("text") == "10 ±0.1"
         for r in extract("samples/Fixture-A.pdf", 1)
     )
+
+
+def test_alternate_columns():
+    assert any(
+        r["fields"].get("qty") == "12" for r in extract("samples/Heldout.pdf", 0)
+    )
+
+
+def test_mixed():
+    rows = extract("samples/Mixed.pdf", 0)
+    assert {r["method"] for r in rows} == {"Vector", "OCR"}
+    assert any(r["fields"].get("qty") == "4" for r in rows)

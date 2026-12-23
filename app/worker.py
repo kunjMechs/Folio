@@ -1,5 +1,10 @@
+import json
+import subprocess
+import sys
+import time
+import traceback
+
 from . import store
-import time, traceback, subprocess, sys, json
 
 
 def step():

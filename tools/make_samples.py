@@ -1,5 +1,8 @@
+import hashlib
+import json
 from pathlib import Path
-import pymupdf as f, hashlib, json
+
+import pymupdf as f
 from PIL import Image
 
 root = Path("samples")

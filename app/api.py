@@ -1,10 +1,30 @@
-from . import store, drawing
+import hashlib
+import json
+import shutil
+import uuid
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, HTTPException, Response
+
+from fastapi import FastAPI, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
-import hashlib, json, uuid, shutil
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import drawing, store
 
 app = FastAPI(title="Folio • Drawing review")
+
+
+app.add_middleware(
+    TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
+)
+from fastapi import Request
+
+
+@app.middleware("http")
+async def local_only(req: Request, call_next):
+    origin = req.headers.get("origin")
+    if origin and origin != str(req.base_url).rstrip("/"):
+        return Response(status_code=403)
+    return await call_next(req)
 
 
 def require(v, msg="Not found", status=404):
@@ -134,8 +154,9 @@ def image(s: int, width: int = 1600):
     )
 
 
-from . import compare
 from pydantic import BaseModel, Field
+
+from . import compare
 
 
 class Edit(BaseModel):
@@ -210,8 +231,28 @@ def tile(s: int, z: int, x: int, y: int):
     )
 
 
-import tempfile, subprocess, os, base64, io, csv, html
+import base64
+import csv
+import html
+import io
+import os
+import subprocess
+import tempfile
+
 from . import vision
+
+
+@app.get("/api/crop/{i}")
+def evidence(i: int):
+    with store.db() as d:
+        r = require(d.execute("select * from records where id=?", (i,)).fetchone())
+    src = sheet(r["sheet"])
+    l, t, u, v = json.loads(r["box"])
+    area = (max(0, l - 0.009), max(0, t - 0.009), min(1, u + 0.009), min(1, v + 0.009))
+    return Response(
+        drawing.png(drawing.render(src["path"], src["page"], 2600, area)),
+        media_type="image/png",
+    )
 
 
 @app.post("/api/vision/{i}")

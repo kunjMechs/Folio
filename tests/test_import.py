@@ -1,7 +1,9 @@
-import pytest
 from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
-from app import api, store, worker
+
+from app import api, store
 
 
 @pytest.fixture
