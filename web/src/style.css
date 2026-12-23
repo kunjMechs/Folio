@@ -681,7 +681,13 @@ h3 span {
 }
 .row.selected {
   background: var(--hover);
-  box-shadow: inset 3px 0 var(--blue);
+}
+.row.selected strong,
+.row.selected svg {
+  color: #174bc2;
+}
+.row.selected .lucide-chevron-right {
+  transform: rotate(90deg);
 }
 small {
   display: block;
@@ -1181,10 +1187,9 @@ form button:has(.lucide-sparkles):hover {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 9px;
-  background: #edf3ff;
-  margin: -6px -10px 8px;
-  padding: 8px 10px 12px;
-  box-shadow: inset 3px 0 var(--blue);
+  background: var(--hover);
+  margin: 0 -10px 8px;
+  padding: 2px 10px 12px;
   border-radius: 0 0 8px 8px;
   scroll-margin-block: 70px 14px;
 }
