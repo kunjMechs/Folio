@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+uv --version
+node -v
+npm -v
+tesseract --list-langs | grep -x eng
+uv run --no-project --python 3.12 python -c 'import sqlite3; print(sqlite3.connect(":memory:").execute("select sqlite_version()").fetchone())'
