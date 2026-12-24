@@ -1,10 +1,20 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
-  use: {
-    baseURL: "http://127.0.0.1:8049",
-    channel: "chrome",
-    viewport: { width: 1440, height: 900 },
-  },
+  // One server and one database serve every test.
+  workers: 1,
+  use: { baseURL: "http://127.0.0.1:8049" },
+  projects: [
+    {
+      name: "chrome",
+      testIgnore: /touch/,
+      use: { channel: "chrome", viewport: { width: 1440, height: 900 } },
+    },
+    ...["iPhone 14", "iPad (gen 7)", "iPad Pro 11 landscape"].map((name) => ({
+      name,
+      testMatch: /touch/,
+      use: devices[name],
+    })),
+  ],
   webServer: {
     command: "PORT=8049 ../scripts/start --temporary",
     gracefulShutdown: { signal: "SIGINT", timeout: 5000 },

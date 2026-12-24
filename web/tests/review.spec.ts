@@ -398,6 +398,15 @@ test("attach a second source region to a record", async ({ page }) => {
   );
   await page.mouse.up();
   const props = page.getByLabel("Properties");
+  const sign = async (action: string, reason: string) => {
+    await page.getByLabel("Reviewer", { exact: true }).fill("R. Mehta");
+    await page.getByLabel("Reason", { exact: true }).fill(reason);
+    await button(page, action).click();
+  };
+  // The region is not kept until someone signs for it.
+  await button(page, "Save source region").click();
+  await expect(page.getByRole("alert")).toContainText("required");
+  await sign("Save source region", "Part number repeats here");
   await expect(props).toContainText("Source 2");
   await expect(page.locator(".pin")).toHaveCount(boxes + 1);
   await page.reload();
@@ -406,10 +415,56 @@ test("attach a second source region to a record", async ({ page }) => {
   await expect(props).toContainText("Source 2");
   await expect(props.getByAltText(/Source region/)).toHaveCount(1);
   await button(page, "Remove source 2").click();
+  // The form opens below the crops and must come into view by itself.
+  await expect(button(page, "Remove source region")).toBeInViewport({
+    ratio: 1,
+  });
+  await sign("Remove source region", "Wrong place");
   await expect(props).not.toContainText("Source 2");
   await expect(page.locator(".pin")).toHaveCount(boxes);
   await page.reload();
   await tab(page, "Fields").click();
   await part.click();
   await expect(props.getByAltText(/Source region/)).toHaveCount(0);
+  await tab(page, "History").click();
+  await expect(row(page, "Part number repeats here")).toContainText(
+    "Source region added",
+  );
+  await expect(row(page, "Wrong place")).toContainText("Source region removed");
+});
+
+test("pinch with two fingers to zoom between them", async ({ browser }) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 1180, height: 820 },
+  });
+  const page = await context.newPage();
+  await openExample(page);
+  await page.waitForTimeout(300);
+  const pane = (await page.locator(".vp").last().boundingBox())!;
+  const x = pane.x + pane.width / 2,
+    y = pane.y + pane.height / 2;
+  const pin = page.locator(".vp").last().locator(".pin").first();
+  const before = (await pin.boundingBox())!;
+  const cdp = await context.newCDPSession(page);
+  const touch = (type: string, gap: number) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type: type as any,
+      touchPoints:
+        type === "touchEnd"
+          ? []
+          : [
+              { x: x - gap, y, id: 0 },
+              { x: x + gap, y, id: 1 },
+            ],
+    });
+  await touch("touchStart", 40);
+  for (const gap of [60, 80, 100, 120]) await touch("touchMove", gap);
+  await touch("touchEnd", 0);
+  await expect(page.locator(".zoomv")).toHaveText("300%");
+  // The sheet grows away from the midpoint of the two fingers.
+  const after = (await pin.boundingBox())!;
+  expect((after.x - x) / (before.x - x)).toBeCloseTo(3, 1);
+  expect((after.y - y) / (before.y - y)).toBeCloseTo(3, 1);
+  await context.close();
 });

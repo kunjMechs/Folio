@@ -249,3 +249,8 @@ form.corr :is(.err,.acts){grid-column:2}
   .pick,.pick.name{max-width:170px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Touch: iOS zooms the page when a focused field is under 16px, and a finger needs a taller target than a cursor. */
+@media (pointer:coarse){
+input,select,textarea{font-size:16px}
+.btn,.pick,.tab,.seg button{min-height:32px}
+}

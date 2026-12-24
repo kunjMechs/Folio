@@ -52,6 +52,31 @@ const STATUS: Record<string, [string, string]> = {
   confirmed: ["check", "Confirmed"],
   corrected: ["pencil", "Corrected"],
 };
+// Review forms. Only "edit" and "add" carry a value.
+const FORMS: Record<string, { title: string; save: string; hint?: string }> = {
+  edit: { title: "Correction", save: "Save correction" },
+  add: { title: "Observation", save: "Save observation" },
+  confirm: {
+    title: "Confirmation",
+    save: "Save confirmation",
+    hint: "Accept the reading as it stands. The value stays and the check is recorded in History.",
+  },
+  source: {
+    title: "Source region",
+    save: "Save source region",
+    hint: "Attach the marked region as a further source of this value. History records who added it.",
+  },
+  unsource: {
+    title: "Remove source",
+    save: "Remove source region",
+    hint: "Detach this source region from the record. History records who removed it.",
+  },
+};
+const ACTIONS: Record<string, string> = {
+  confirm: "Confirmed as read",
+  source_added: "Source region added",
+  source_removed: "Source region removed",
+};
 const recordStatus = (r: any, confirmed?: Set<number>) =>
   r?.flag
     ? "review"
@@ -278,11 +303,12 @@ function App() {
   const activeTab = single && tab === "changes" ? "fields" : tab;
   const waiting = [a, b].find((s: any) => s && s.state !== "done");
 
-  // A history entry that changes nothing is a reviewer accepting the reading as it stands.
   const confirmed = useMemo(
     () =>
       new Set<number>(
-        history.filter((h: any) => h.old === h.new).map((h: any) => h.record),
+        history
+          .filter((h: any) => h.action === "confirm")
+          .map((h: any) => h.record),
       ),
     [history],
   );
@@ -432,7 +458,7 @@ function App() {
     setForm(null);
     setSel("r" + id);
   }
-  function edit(mode = "edit") {
+  function edit(mode = "edit", extra = {}) {
     if (!selRec || form) return;
     setDraft(selRec.fields);
     setFormErr("");
@@ -441,19 +467,13 @@ function App() {
     setForm({
       ...selRec,
       mode,
-      fields: mode === "confirm" ? {} : selRec.fields,
+      fields: mode === "edit" ? selRec.fields : {},
+      ...extra,
     });
   }
   function addRegion(box: number[]) {
     setMarking(false);
-    if (anchorFor)
-      return act(
-        api(
-          "records/" + anchorFor + "/anchors",
-          json("POST", { sheet: current.id, box }),
-        ),
-        "Source region added",
-      );
+    if (anchorFor) return edit("source", { box });
     const bom = activeTab === "bom";
     const fields: Record<string, string> = bom
       ? { item: "", name: "", qty: "", material: "" }
@@ -483,16 +503,17 @@ function App() {
     const fields = Object.fromEntries(
       Object.keys(form.fields).map((k) => [k, text(k)]),
     );
-    const confirming = form.mode === "confirm";
+    const mode: string = form.mode,
+      valued = mode === "edit" || mode === "add";
     if (
       !text("reviewer") ||
       !text("reason") ||
-      !(confirming || Object.values(fields).some(Boolean))
+      (valued && !Object.values(fields).some(Boolean))
     ) {
       setFormErr(
-        confirming
-          ? "Reviewer and reason are both required."
-          : "Value, reviewer and reason are all required.",
+        valued
+          ? "Value, reviewer and reason are all required."
+          : "Reviewer and reason are both required.",
       );
       e.currentTarget
         .querySelector<HTMLElement>(
@@ -505,28 +526,42 @@ function App() {
     setFormErr("");
     try {
       localStorage.engineer = text("reviewer");
-      const add = form.mode === "add";
-      const saved = await api(
-        add
-          ? "sheets/" + form.sheet + "/records"
-          : "records/" + form.id + (confirming ? "/confirm" : ""),
-        json(add || confirming ? "POST" : "PATCH", {
-          ...(add
-            ? { box: form.box, kind: form.kind }
-            : { version: form.version }),
-          ...(confirming ? {} : { fields }),
-          reviewer: text("reviewer"),
-          reason: text("reason"),
-        }),
-      );
+      const who = { reviewer: text("reviewer"), reason: text("reason") };
+      const [path, method, body] = (
+        {
+          add: [
+            "sheets/" + form.sheet + "/records",
+            "POST",
+            { box: form.box, kind: form.kind, fields },
+          ],
+          edit: [
+            "records/" + form.id,
+            "PATCH",
+            { version: form.version, fields },
+          ],
+          confirm: [
+            "records/" + form.id + "/confirm",
+            "POST",
+            { version: form.version },
+          ],
+          source: [
+            "records/" + form.id + "/anchors",
+            "POST",
+            { sheet: current.id, box: form.box },
+          ],
+          unsource: [
+            "records/" + form.id + "/anchors/" + form.index,
+            "DELETE",
+            {},
+          ],
+        } as Record<string, [string, string, object]>
+      )[mode];
+      const saved = await api(path, json(method, { ...body, ...who }));
       await load(project);
       setForm(null);
-      if (add) setSel("r" + saved.id);
+      if (mode === "add") setSel("r" + saved.id);
       setMsg(
-        (add ? "Observation" : confirming ? "Confirmation" : "Correction") +
-          " saved to History (" +
-          (history.length + 1) +
-          ")",
+        FORMS[mode].title + " saved to History (" + (history.length + 1) + ")",
       );
     } catch (e: any) {
       setFormErr(String(e.message));
@@ -687,6 +722,8 @@ function App() {
             "form.corr input, form.corr select",
         )
         ?.select?.();
+    // The form opens below the evidence, which may fill the panel.
+    document.getElementById("form")?.scrollIntoView?.({ block: "nearest" });
   }, [form?.mode, form?.id]);
 
   const trProps = (key: string) => ({
@@ -994,8 +1031,8 @@ function App() {
             const old = JSON.parse(h.old),
               now = JSON.parse(h.new);
             const changed = Object.keys(now).filter((k) => old[k] !== now[k]);
-            // Nothing changed: the reviewer accepted the reading as it stands.
-            return (changed.length ? changed : [""]).map((k) => (
+            // A review step that leaves the value as it is.
+            return (h.action === "edit" ? changed : [""]).map((k) => (
               <tr key={h.id + k} className="row">
                 <td className="mono l">{h.at}</td>
                 <td>{h.reviewer}</td>
@@ -1010,7 +1047,7 @@ function App() {
                 {k ? (
                   <td className="mono l vb">{now[k]}</td>
                 ) : (
-                  <td>Confirmed as read</td>
+                  <td>{ACTIONS[h.action]}</td>
                 )}
                 <td className="wrap">{h.reason}</td>
                 <td>
@@ -1030,13 +1067,7 @@ function App() {
     if (form)
       return (
         <>
-          <div className="sh">
-            {form.mode === "add"
-              ? "Observation"
-              : form.mode === "confirm"
-                ? "Confirmation"
-                : "Correction"}
-          </div>
+          <div className="sh">{FORMS[form.mode].title}</div>
           <form className="corr" id="form" noValidate onSubmit={save}>
             {form.mode === "add" && form.kind !== "bom" && (
               <>
@@ -1103,11 +1134,8 @@ function App() {
                 Unverified · {suggestion.text}
               </p>
             )}
-            {form.mode === "confirm" && (
-              <p className="hint">
-                Accept the reading as it stands. The value stays and the check
-                is recorded in History.
-              </p>
+            {FORMS[form.mode].hint && (
+              <p className="hint">{FORMS[form.mode].hint}</p>
             )}
             <label htmlFor="fRev">Reviewer</label>
             <input
@@ -1130,11 +1158,7 @@ function App() {
             )}
             <div className="acts">
               <button className="btn primary" disabled={busy}>
-                {form.mode === "add"
-                  ? "Save observation"
-                  : form.mode === "confirm"
-                    ? "Save confirmation"
-                    : "Save correction"}
+                {FORMS[form.mode].save}
               </button>
               <button
                 className="btn"
@@ -1449,14 +1473,7 @@ function App() {
                       <span className="mono">box {box3(x.box)}</span>
                       <button
                         className="btn"
-                        onClick={() =>
-                          act(
-                            api("records/" + r.id + "/anchors/" + i, {
-                              method: "DELETE",
-                            }),
-                            "Source region removed",
-                          )
-                        }
+                        onClick={() => edit("unsource", { index: i })}
                       >
                         Remove source {i + 2}
                       </button>

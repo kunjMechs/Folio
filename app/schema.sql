@@ -106,6 +106,9 @@ CREATE TABLE IF NOT EXISTS history (
     box jsonb NOT NULL,
     at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- What the reviewer did. Only 'edit' changes a value.
+ALTER TABLE history ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'edit'
+    CHECK (action IN ('edit','confirm','source_added','source_removed'));
 -- Optional cloud readings. Never applied without a saved correction.
 CREATE TABLE IF NOT EXISTS suggestions (
     record bigint PRIMARY KEY REFERENCES records ON DELETE CASCADE,

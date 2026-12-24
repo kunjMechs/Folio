@@ -98,6 +98,20 @@ export const Viewer = forwardRef(function Viewer(
   }, [marking]);
   useEffect(() => onZoom(Math.round((t.k / fitK) * 100)), [t.k, fitK]);
 
+  const fingers = useRef(new Map<number, number[]>());
+  // The pointer may already be gone when capture is requested. Panning goes on without it.
+  const hold = (el: Element, id: number) => {
+    try {
+      el.setPointerCapture(id);
+    } catch {}
+  };
+  function lift(e: React.PointerEvent) {
+    const p = fingers.current;
+    p.delete(e.pointerId);
+    // The finger that stays down carries on as a drag.
+    const [rest] = [...p.values()];
+    drag.current = rest ? [rest[0], rest[1], 1] : null;
+  }
   function zoomAt(f: number, px: number, py: number, smooth = false) {
     atFit.current = false;
     setGlide(smooth);
@@ -301,8 +315,13 @@ export const Viewer = forwardRef(function Viewer(
           className={"vp" + (marking ? " marking" : "")}
           ref={index ? undefined : vp}
           onPointerDown={(e) => {
-            if (marking || !e.isPrimary || e.button !== 0) return;
-            drag.current = [e.clientX, e.clientY, 0];
+            if (marking || e.button !== 0) return;
+            const p = fingers.current;
+            p.set(e.pointerId, [e.clientX, e.clientY]);
+            drag.current = p.size === 1 ? [e.clientX, e.clientY, 0] : null;
+            // Two fingers pinch. Keep both even when one slides off the pane.
+            if (p.size === 2)
+              for (const id of p.keys()) hold(e.currentTarget, id);
           }}
           onPointerMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect(),
@@ -313,12 +332,29 @@ export const Viewer = forwardRef(function Viewer(
                 ? "off sheet"
                 : "x " + x.toFixed(3) + "  y " + y.toFixed(3),
             );
+            const p = fingers.current;
+            if (p.size === 2 && p.has(e.pointerId)) {
+              const span = () => {
+                const [[ax, ay], [bx, by]] = [...p.values()];
+                return [
+                  Math.hypot(ax - bx, ay - by) || 1,
+                  (ax + bx) / 2,
+                  (ay + by) / 2,
+                ];
+              };
+              const [d0, x0, y0] = span();
+              p.set(e.pointerId, [e.clientX, e.clientY]);
+              const [d1, x1, y1] = span();
+              zoomAt(d1 / d0, x0 - r.left, y0 - r.top);
+              setT((t) => ({ ...t, x: t.x + x1 - x0, y: t.y + y1 - y0 }));
+              return;
+            }
             if (!drag.current) return;
             const [px, py, moving] = drag.current;
             // A drag may start on a box. Capture only once it moves, so a plain click still selects.
             if (!moving) {
               if (Math.hypot(e.clientX - px, e.clientY - py) < 4) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
+              hold(e.currentTarget, e.pointerId);
             }
             drag.current = [e.clientX, e.clientY, 1];
             atFit.current = false;
@@ -329,8 +365,9 @@ export const Viewer = forwardRef(function Viewer(
               y: t.y + e.clientY - py,
             }));
           }}
-          onPointerUp={() => (drag.current = null)}
-          onLostPointerCapture={() => (drag.current = null)}
+          onPointerUp={lift}
+          onPointerCancel={lift}
+          onLostPointerCapture={lift}
         >
           <div
             className={"world" + (glide ? " glide" : "")}

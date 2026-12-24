@@ -36,6 +36,12 @@ async def local_only(req: Request, call_next):
     return await call_next(req)
 
 
+class Reviewed(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+    reviewer: str = Field(min_length=1, max_length=100)
+    reason: str = Field(min_length=1, max_length=500)
+
+
 def require(v, msg="Not found", status=404):
     if not v:
         raise HTTPException(status, msg)
@@ -239,7 +245,7 @@ def project_data(project: str):
         logs = [
             dict(r)
             for r in d.execute(
-                """select h.id,h.record,h.old::text,h.new::text,h.reviewer,h.reason,
+                """select h.id,h.record,h.old::text,h.new::text,h.reviewer,h.reason,h.action,
                 to_char(h.at, 'YYYY-MM-DD HH24:MI:SS') as at,s.id as sheet,s.revision,s.page,
                 f.name as source_name,h.box
                 from history h join records c on c.id=h.record join sheets s on s.id=c.sheet
@@ -473,11 +479,8 @@ def edit(i: int, e: Edit):
     return {"version": e.version + 1}
 
 
-class Confirmation(BaseModel):
-    model_config = {"str_strip_whitespace": True}
+class Confirmation(Reviewed):
     version: int
-    reviewer: str = Field(min_length=1, max_length=100)
-    reason: str = Field(min_length=1, max_length=500)
 
 
 @app.post("/api/records/{i}/confirm")
@@ -494,11 +497,7 @@ def confirm(i: int, e: Confirmation):
         )
         require(row["flag"], "This record is not waiting for review.", 409)
         d.execute("update records set flag=0 where id=%s", (i,))
-        same = Jsonb(row["fields"])
-        d.execute(
-            "insert into history(record,old,new,reviewer,reason,box) values(%s,%s,%s,%s,%s,%s)",
-            (i, same, same, e.reviewer, e.reason, Jsonb(row["box"])),
-        )
+        log(d, i, row["fields"], e, row["box"], "confirm")
     return {"flag": 0}
 
 
@@ -832,7 +831,7 @@ def assist(project: str, e: Assist):
     return {"assist": e.enabled, "queued": queued}
 
 
-class Region(BaseModel):
+class Region(Reviewed):
     sheet: int
     box: tuple[float, float, float, float]
 
@@ -842,25 +841,41 @@ def add_anchor(i: int, e: Region):
     """Attach one more source region, for evidence split across a sheet or sheets."""
     require(store.valid_box(e.box), "Select a region within the sheet.", 422)
     with store.db() as d:
-        require(d.execute("select 1 from records where id=%s", (i,)).fetchone())
+        row = require(
+            d.execute("select fields from records where id=%s", (i,)).fetchone()
+        )
         try:
             store.anchor(d, i, e.sheet, e.box)
         except (errors.CheckViolation, errors.ForeignKeyViolation):
             raise HTTPException(
                 422, "Evidence must come from a sheet of the same revision."
             )
+        log(d, i, row["fields"], e, list(e.box), "source_added")
+
+
+def log(d, record, fields, who, box, action):
+    """Record a review step that leaves the value as it is."""
+    same = Jsonb(fields)
+    d.execute(
+        "insert into history(record,old,new,reviewer,reason,box,action) values(%s,%s,%s,%s,%s,%s,%s)",
+        (record, same, same, who.reviewer, who.reason, Jsonb(box), action),
+    )
 
 
 @app.delete("/api/records/{i}/anchors/{n}")
-def remove_anchor(i: int, n: int):
+def remove_anchor(i: int, n: int, e: Reviewed):
     """Detach the n-th further source region, counted from zero in the order records list them."""
     with store.db() as d:
-        gone = d.execute(
-            """delete from anchors where id=(select id from anchors where record=%s
-                order by id offset %s limit 1) returning id""",
-            (i, max(n, 0)),
-        ).fetchone()
-    require(gone and n >= 0)
+        gone = require(
+            n >= 0
+            and d.execute(
+                """delete from anchors where id=(select id from anchors where record=%s
+                order by id offset %s limit 1) returning box""",
+                (i, max(n, 0)),
+            ).fetchone()
+        )
+        fields = d.execute("select fields from records where id=%s", (i,)).fetchone()
+        log(d, i, fields["fields"], e, gone["box"], "source_removed")
     return {}
 
 

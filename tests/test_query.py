@@ -139,6 +139,8 @@ def test_database_rejects_bad_evidence_and_assembly_loops(client):
             (part["sheet"],),
         ).fetchone()["id"]
 
+    who = {"reviewer": "Engineer", "reason": "Check"}
+
     def refused(statement, values):
         with pytest.raises(psycopg.errors.CheckViolation), store.db() as d:
             d.execute(statement, values)
@@ -155,7 +157,7 @@ def test_database_rejects_bad_evidence_and_assembly_loops(client):
     assert (
         client.post(
             f"/api/records/{part['id']}/anchors",
-            json={"sheet": other, "box": [0.1, 0.1, 0.2, 0.2]},
+            json={"sheet": other, "box": [0.1, 0.1, 0.2, 0.2]} | who,
         ).status_code
         == 422
     )
@@ -163,7 +165,7 @@ def test_database_rejects_bad_evidence_and_assembly_loops(client):
     refused("update records set parent=%s where id=%s", (part["id"], part["parent"]))
     ok = client.post(
         f"/api/records/{part['id']}/anchors",
-        json={"sheet": part["sheet"], "box": [0.1, 0.1, 0.2, 0.2]},
+        json={"sheet": part["sheet"], "box": [0.1, 0.1, 0.2, 0.2]} | who,
     )
     assert ok.status_code == 201
     row = next(

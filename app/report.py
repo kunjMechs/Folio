@@ -113,9 +113,19 @@ def render(project, data, a, b, lookup):
                 f"{esc(h['reviewer'])} · {esc(h['at'])} UTC · {esc(h['reason'])}"
             )
             old = json.loads(h["old"])
-            if old == json.loads(h["new"]):
+            if h["action"] != "edit":
                 out.append(
-                    "<p>Confirmed as read · " + esc(" / ".join(old.values())) + "</p>"
+                    "<p>"
+                    + {
+                        "confirm": "Confirmed as read",
+                        "source_added": "Source region added",
+                        "source_removed": "Source region removed",
+                    }[h["action"]]
+                    + " · "
+                    + esc(" / ".join(old.values()))
+                    + " · box "
+                    + esc(" ".join(f"{v:.3f}" for v in h["box"]))
+                    + "</p>"
                 )
             for k, v in json.loads(h["new"]).items():
                 if old.get(k) != v:

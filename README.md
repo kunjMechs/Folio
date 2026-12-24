@@ -43,9 +43,9 @@ The screen has four parts: a toolbar, the drawing, a **Properties** panel on the
 
 ![The selected feature in both revisions and its two original source regions](docs/comparison.png)
 
-**Inspect the drawing.** **Overlay** prints revision A in red and revision B in green on one sheet. Ink present in both reads black. **A** and **B** show one unaltered revision. **Boxes** hides the numbered boxes. Drag to pan, scroll over a detail to zoom toward the cursor, and use **Fit** to reset. A row marked **Needs review** carries a flag and a dashed box with a question mark. If the reading is right, select **Mark confirmed**, enter your name and the reason, and save. The value stays, the flag clears, the row reads **Confirmed** and History records who checked it. If it is wrong, use **Correct value**. **Corrected** rows carry a pencil. **As read** and **Detected** rows are machine readings that nobody has checked.
+**Inspect the drawing.** **Overlay** prints revision A in red and revision B in green on one sheet. Ink present in both reads black. **A** and **B** show one unaltered revision. **Boxes** hides the numbered boxes. Drag to pan, scroll over a detail to zoom toward the cursor, and use **Fit** to reset. On a touch screen, drag with one finger and pinch with two. A row marked **Needs review** carries a flag and a dashed box with a question mark. If the reading is right, select **Mark confirmed**, enter your name and the reason, and save. The value stays, the flag clears, the row reads **Confirmed** and History records who checked it. If it is wrong, use **Correct value**. **Corrected** rows carry a pencil. **As read** and **Detected** rows are machine readings that nobody has checked.
 
-**Add source region** attaches a further place on the sheet that shows the same value. The panel then lists each source crop and the drawing boxes it while the record is selected. **Remove source** under a crop detaches it again.
+**Add source region** attaches a further place on the sheet that shows the same value. Drag the box, then enter your name and the reason. The panel then lists each source crop and the drawing boxes it while the record is selected. **Remove source** under a crop detaches it again and asks for a name and reason too. History records both steps with the region.
 
 Keyboard: O, S, A and B switch the view. F fits, plus and minus zoom, C opens the correction form, Escape closes it. I and E open import and export.
 
@@ -67,7 +67,7 @@ Select a record, choose **Correct value**, then **Suggest from crop · cloud**. 
 
 For a source checkout or a frontend change, follow the PostgreSQL setup above and install [Node.js with npm](https://nodejs.org/en/download), uv and Tesseract. Tested with Node 26, npm 11 and Tesseract 5.5.2. From the project root on macOS, run `./scripts/setup` to install locked dependencies and build the viewer. Run `./scripts/start` to serve it.
 
-Run the checks after setup. The first two commands exercise the Python pipeline. The browser suite uses a separate server and temporary workspace.
+Run the checks after setup. The first two commands exercise the Python pipeline. The browser suite uses a separate server and temporary workspace. It runs in Chrome and, for the phone and tablet profiles, in WebKit. Install that once with `npx --prefix web playwright install webkit`.
 
 ```sh
 uv run pytest -q
