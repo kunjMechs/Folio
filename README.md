@@ -31,6 +31,8 @@ Open [Folio](http://127.0.0.1:8042). The example loads automatically. Give the f
 - Check [service availability](http://127.0.0.1:8042/api/health) and [REST API documentation](http://127.0.0.1:8042/docs) while running. If the port is occupied, set the `PORT` environment variable before starting.
 - Tested on Apple Silicon macOS. The Python launcher is designed to run without a shell script. Other operating systems have not been verified.
 
+Sign in with the administrator email and password set as `ADMIN` in `app/api.py`. Change them there before you share a server. Restarting Folio signs everyone out.
+
 ## Two-minute walkthrough
 
 The screen has four parts: a toolbar, the drawing, a **Properties** panel on the right and a data grid along the bottom. Drag the bar above the grid to resize it.

@@ -1,5 +1,11 @@
 import { test, expect, Page } from "@playwright/test";
 
+test.beforeEach(({ page }) =>
+  page.request.post("/api/login", {
+    data: { email: "admin@gmail.com", password: "Admin@1234" },
+  }),
+);
+
 const tab = (page: Page, name: string) =>
   page.getByRole("tab", { name: new RegExp("^" + name) });
 const button = (page: Page, name: string) =>
@@ -452,6 +458,9 @@ test("pinch with two fingers to zoom between them", async ({ browser }) => {
   const context = await browser.newContext({
     hasTouch: true,
     viewport: { width: 1180, height: 820 },
+  });
+  await context.request.post("/api/login", {
+    data: { email: "admin@gmail.com", password: "Admin@1234" },
   });
   const page = await context.newPage();
   await openExample(page);

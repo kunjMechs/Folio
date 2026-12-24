@@ -1,4 +1,10 @@
 import { test, expect } from "@playwright/test";
+
+test.beforeEach(({ page }) =>
+  page.request.post("/api/login", {
+    data: { email: "admin@gmail.com", password: "Admin@1234" },
+  }),
+);
 test("live Gemini · synthetic crop", async ({ page }) => {
   test.skip(process.env.FOLIO_LIVE !== "1", "Explicit opt-in only");
   test.setTimeout(150000);

@@ -60,6 +60,7 @@ def changes(labels=None):
     def run(names):
         with store.temporary_workspace():
             client = TestClient(api.app)
+            client.post("/api/login", json=api.ADMIN).raise_for_status()
             for name in names:
                 client.post(
                     "/api/projects/score/revisions",

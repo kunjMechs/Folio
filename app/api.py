@@ -3,14 +3,17 @@ import hashlib
 import io
 import itertools
 import json
+import secrets
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import errors
 from psycopg.types.json import Jsonb
@@ -32,7 +35,61 @@ async def local_only(req: Request, call_next):
     origin = req.headers.get("origin")
     if origin and origin != str(req.base_url).rstrip("/"):
         return Response(status_code=403)
+    path = req.url.path
+    public = path in ("/", "/api/login") or path.startswith("/assets/")
+    signed = SESSIONS.get(req.cookies.get("folio_session", ""), 0) > time.time()
+    if not public and not signed:
+        return JSONResponse({"detail": "Sign in to continue."}, 401)
     return await call_next(req)
+
+
+ADMIN = {"email": "admin@gmail.com", "password": "Admin@1234"}
+SESSION_SECONDS = 7 * 86400
+SESSIONS = {}
+FAILED = {}
+
+
+class Login(BaseModel):
+    email: str = Field(max_length=200)
+    password: str = Field(max_length=200)
+
+
+@app.post("/api/login")
+def login(body: Login, req: Request, reply: Response):
+    """Check the login and open a session. Five wrong tries pause that address for 5 minutes."""
+    now = time.time()
+    host = req.client.host if req.client else ""
+    for key in [k for k, tries in FAILED.items() if tries[-1] < now - 300]:
+        del FAILED[key]
+    if len(FAILED.get(host, [])) >= 5:
+        raise HTTPException(429, "Too many tries. Wait 5 minutes, then try again.")
+    given = (body.email.strip().lower(), body.password)
+    match = [
+        secrets.compare_digest(a.encode(), b.encode())
+        for a, b in zip(given, ADMIN.values(), strict=True)
+    ]
+    if not all(match):
+        FAILED.setdefault(host, []).append(now)
+        raise HTTPException(401, "Email or password is incorrect.")
+    FAILED.pop(host, None)
+    for key in [k for k, end in SESSIONS.items() if end < now]:
+        del SESSIONS[key]
+    token = secrets.token_urlsafe(32)
+    SESSIONS[token] = now + SESSION_SECONDS
+    reply.set_cookie(
+        "folio_session",
+        token,
+        max_age=SESSION_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=req.url.scheme == "https",
+    )
+    return {"email": ADMIN["email"]}
+
+
+@app.get("/api/session")
+def session():
+    return {"email": ADMIN["email"]}
 
 
 class Reviewed(BaseModel):

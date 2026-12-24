@@ -47,6 +47,7 @@ def compare():
 
     with store.temporary_workspace():
         client = TestClient(api.app)
+        client.post("/api/login", json=api.ADMIN).raise_for_status()
         client.post(
             "/api/projects/Floor/revisions",
             files=[

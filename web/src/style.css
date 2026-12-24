@@ -229,6 +229,12 @@ form.corr :is(.err,.acts){grid-column:2}
 .menu button:disabled{color:var(--ink-2);opacity:.6;cursor:default}
 .menu kbd{font:11px var(--mono);opacity:.75}
 
+.login{min-height:100dvh;display:grid;place-items:center;padding:12px;background:var(--canvas);overflow:auto}
+.login form{width:min(340px,100%);display:grid;gap:12px;padding:20px;background:var(--panel);border:1px solid var(--frame)}
+.login h1{font-size:1.25rem;font-weight:600;margin-bottom:4px}
+.login label{display:grid;gap:4px;color:var(--ink-2)}
+.login .field{width:100%;height:36px;background:var(--field);color:var(--ink)}
+.login .btn{height:36px;justify-content:center;margin-top:4px}
 .shade{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:12px;background:rgb(20 24 29 / .5)}
 .dialog{width:min(460px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--frame)}
 .dialog form{display:grid;gap:8px;padding:10px}

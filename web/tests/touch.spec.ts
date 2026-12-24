@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+test.beforeEach(({ page }) =>
+  page.request.post("/api/login", {
+    data: { email: "admin@gmail.com", password: "Admin@1234" },
+  }),
+);
+
 test("review a change and sign a confirmation by touch", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

@@ -8,6 +8,7 @@ import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
 import { Viewer, I } from "./Viewer";
 import { Menu, type Item } from "./Menu";
+import { Login } from "./Login";
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const number = (n: number) => String(n).padStart(2, "0");
@@ -16,6 +17,7 @@ const box3 = (b?: number[] | null) =>
 const none = <span className="muted">none</span>;
 async function api(path: string, opt?: RequestInit) {
   const r = await fetch("/api/" + path, opt);
+  if (r.status === 401) location.reload();
   if (!r.ok) {
     const error = await r.json().catch(() => ({}));
     throw Error(
@@ -2499,4 +2501,15 @@ function App() {
   );
 }
 const Model = React.lazy(() => import("./Model"));
-createRoot(document.getElementById("root")!).render(<App />);
+function Gate() {
+  const [signed, setSigned] = useState<boolean>();
+  useEffect(() => {
+    fetch("/api/session").then(
+      (r) => setSigned(r.ok),
+      () => setSigned(false),
+    );
+  }, []);
+  if (signed === undefined) return null;
+  return signed ? <App /> : <Login done={() => setSigned(true)} />;
+}
+createRoot(document.getElementById("root")!).render(<Gate />);

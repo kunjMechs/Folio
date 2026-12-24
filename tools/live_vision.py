@@ -25,6 +25,7 @@ def main():
         return 2
     with store.temporary_workspace():
         c = TestClient(api.app)
+        c.post("/api/login", json=api.ADMIN).raise_for_status()
         data = Path("samples/Scan-B.png").read_bytes()
         c.post(
             "/api/projects/Probe/revisions", files={"files": ("Scan-B.png", data)}
