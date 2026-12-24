@@ -34,7 +34,6 @@ const json = (method: string, body: any) => ({
 const sheetName = (s: any) =>
   s?.records.find((r: any) => r.fields.sheet)?.fields.sheet;
 const sheetLabel = (s: any) => sheetName(s) || "p" + (s.page + 1);
-// attempt counts tries already started, so a queued sheet is waiting for the next one.
 const readState = (s: any) =>
   "Sheet " +
   sheetLabel(s) +
@@ -54,7 +53,6 @@ const unread = (s: any, what: string) =>
       " is being read. Its " +
       what +
       " are listed here when the read completes.";
-// A tolerance stores deviations from the nominal. MAX and MIN store the limit itself.
 const limits = (d: any) =>
   (d.type === "dimension"
     ? [d.upper != null ? "max" : d.lower != null && "min", d.symbol, d.nominal]
@@ -87,7 +85,6 @@ const STATUS: Record<string, [string, string]> = {
   confirmed: ["check", "Confirmed"],
   corrected: ["pencil", "Corrected"],
 };
-// Review forms. Only "edit" and "add" carry a value.
 const FORMS: Record<string, { title: string; save: string; hint?: string }> = {
   edit: { title: "Correction", save: "Save correction" },
   add: { title: "Observation", save: "Save observation" },
@@ -144,7 +141,6 @@ const TITLE_KEYS = [
   "drawing",
 ];
 
-// A readable window of the page around one source box, cut with CSS from the page image.
 function Crop({ sheet, box, alt }: any) {
   const w = (box[2] - box[0]) * sheet.w,
     h = (box[3] - box[1]) * sheet.h,
@@ -299,13 +295,11 @@ function App() {
       active = false;
     };
   }, [left, right, history.length, states, bump]);
-  // One entry per sheet pair. The server pairs sheets; a reviewer can overrule it.
   const entries = useMemo(() => {
     const by = new Map<number, any>(sheets.map((s: any) => [s.id, s]));
     const of = (id: number) => sheets.filter((s: any) => s.revision === id);
     if (!left)
       return of(right).map((s: any) => ({ a: null, b: s, status: "single" }));
-    // Until the server answers the pairs are unknown, and a guess could show the wrong sheet.
     if (rc?.of !== left + ":" + right) return [];
     if (rc.pairs)
       return [
@@ -345,7 +339,6 @@ function App() {
           : view;
   const side = actual === "a" ? "a" : "b";
   const current = cur?.[side];
-  // With one revision there is no A or B to name.
   const S = !left ? "" : side.toUpperCase();
   const activeTab = single && tab === "changes" ? "fields" : tab;
   const waiting = [a, b].find((s: any) => s && s.state !== "done");
@@ -566,7 +559,6 @@ function App() {
       .writeText(text)
       .then(() => setMsg("Copied · " + text))
       .catch(() => setError("The browser blocked copying."));
-  // A row or box is selected first, so its menu reads the current selection.
   function openMenu(e: React.MouseEvent, key: string | null, past?: any) {
     e.preventDefault();
     e.stopPropagation();
@@ -788,7 +780,6 @@ function App() {
       })
       .catch(fail);
 
-  // Dialog focus: enter the form, keep Tab inside it, return to the opener.
   useEffect(() => {
     if (!modal) return;
     const origin = originRef.current;
@@ -866,7 +857,6 @@ function App() {
     return () => window.removeEventListener("keydown", keys);
   });
   useEffect(() => {
-    // Keep the selected row inside the grid viewport only.
     const gw = document.getElementById("gridwrap"),
       row = gw?.querySelector<HTMLElement>("tr.sel");
     if (!gw || !row || gw.scrollHeight <= gw.clientHeight) return;
@@ -884,7 +874,6 @@ function App() {
             "form.corr input, form.corr select",
         )
         ?.select?.();
-    // The form opens below the evidence, which may fill the panel.
     document.getElementById("form")?.scrollIntoView?.({ block: "nearest" });
   }, [form?.mode, form?.id]);
 
@@ -901,7 +890,6 @@ function App() {
     "aria-selected": sel === key,
     onClick: () => {
       pick(key);
-      // Rows are not focusable. Move focus to the grid so Enter opens the evidence.
       document.getElementById("gridwrap")?.focus({ preventScroll: true });
     },
     onDoubleClick: evidence,
@@ -1230,7 +1218,6 @@ function App() {
             const old = JSON.parse(h.old),
               now = JSON.parse(h.new);
             const changed = Object.keys(now).filter((k) => old[k] !== now[k]);
-            // A review step that leaves the value as it is.
             return (h.action === "edit" ? changed : [""]).map((k) => (
               <tr
                 key={h.id + k}
@@ -1506,7 +1493,6 @@ function App() {
       );
     if (selRow) {
       const r = selRow;
-      // Geometry shows the same site on both revisions. Record boxes follow their own text.
       const off = diff.offset || [0, 0],
         shift = (box: number[], by: number) =>
           box.map((v, i) => v + by * off[i % 2]),

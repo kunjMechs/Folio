@@ -187,8 +187,6 @@ def test_scanned_six_column_table_keeps_each_row_in_its_own_cells(tmp_path):
         ({"item": i, "name": n.replace("\n", " "), "qty": q, "material": m}, pn)
         for i, pn, n, q, m, _ in table[1:]
     ]
-    # A clean read carries no flag: only the missing quantity and the two repaired
-    # "$355" material cells are uncertain.
     assert [r["flag"] for r in found] == [False, True, True, False, True, False]
     assert len(found) == len(rows)
 
@@ -220,7 +218,6 @@ def test_fit_class_is_kept():
     )
     assert d["upper"] is None and d["lower"] is None
     assert "fit" not in classify("Ø10") and "fit" not in classify("2X Ø6.5 THRU")
-    # A date or a hardness range is not a pair of limits.
     assert classify("ISSUED 2024-03-05")["type"] == "note"
     assert classify("HEAT TREAT TO 58-62 HRC")["type"] == "note"
 
@@ -235,11 +232,9 @@ def test_inch_limits_with_leading_dot_decimals_are_emitted(tmp_path):
 def callouts(p):
     for i, t in enumerate(["25 ±0.1", "100", "R5", "12.5 mm"]):
         p.insert_text((60, 60 + i * 40), t, fontsize=11)
-    # Stacked limits beside their nominal.
     p.insert_text((60, 450), "Ø20", fontsize=11)
     p.insert_text((84, 445), "+0.021", fontsize=6)
     p.insert_text((84, 453), "-0.008", fontsize=6)
-    # A feature control frame whose symbol cell is drawn, as no OCR model reads it.
     for x, width, value in [(400, 20, ""), (420, 34, "0.05"), (454, 18, "A")]:
         p.draw_rect(fitz.Rect(x, 100, x + width, 118), width=0.6)
         p.insert_text((x + 4, 113), value, fontsize=10)
@@ -249,7 +244,6 @@ def callouts(p):
         p.draw_circle((x, 480), 9, width=0.6)
         p.insert_text((x - 3, 484), str(k + 1), fontsize=10)
         p.draw_line((x - 9, 480), (x - 60, 440), width=0.4)
-    # A hole with centre lines and a lone digit are not balloons.
     p.draw_circle((300, 300), 9, width=0.6)
     p.draw_line((285, 300), (315, 300), width=0.4)
     p.draw_line((300, 285), (300, 315), width=0.4)
@@ -314,7 +308,6 @@ def test_single_digit_on_a_dimension_line_is_a_dimension(tmp_path, ends):
 def test_single_digit_without_a_dimension_line_stays_out(tmp_path):
     def draw(p):
         p.insert_text((147, 100), "7", fontsize=10)
-        # A plain line with no terminators, and a ruled cell around an item number.
         p.draw_line((100, 203), (200, 203), width=0.4)
         p.insert_text((147, 200), "3", fontsize=10)
         ruled(p, 400, 300, [40, 60], [["4", "B"], ["5", "C"]])

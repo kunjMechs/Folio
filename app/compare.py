@@ -54,8 +54,6 @@ def similarity(x, y):
     if m is None or inliers.sum() < 30 or inliers.mean() < 0.25:
         return None
     scale, angle = hypot(m[0, 0], m[1, 0]), degrees(atan2(m[1, 0], m[0, 0]))
-    # A larger turn or resize is a different sheet layout, not a scanning difference.
-    # A rescan with wide margins shrinks when fitted to A's frame, hence the generous range.
     if not 0.6 < scale < 1.6 or abs(angle) > 15:
         return None
     return m
@@ -63,15 +61,11 @@ def similarity(x, y):
 
 def visual(a, b, ignore):
     x, y = gray(a), gray(b)
-    # Text is compared as records. A scan keeps its lettering as pixels, so the words a
-    # vector sheet knows about are hidden on both sides before linework is compared.
     xt, yt = gray(a, True), gray(b, True)
     h, w = x.shape
     fail = {"regions": [], "aligned": False}
     if abs(y.shape[1] / y.shape[0] * h / w - 1) > 0.35:
         return fail
-    # Fit B inside A's frame without stretching. A rescan on a larger or differently
-    # proportioned canvas keeps its shapes, and the white remainder is marked unseen.
     fit = min(w / y.shape[1], h / y.shape[0])
     bw, bh = min(w, round(y.shape[1] * fit)), min(h, round(y.shape[0] * fit))
     full, grow = y, np.float32([[bw / y.shape[1], 0, 0], [0, bh / y.shape[0], 0]])
@@ -82,7 +76,6 @@ def visual(a, b, ignore):
         return placed
 
     y = place(y)
-    # Registration needs like against like: when only one side is a scan, both keep their text.
     mixed = bool(xt.any()) != bool(yt.any())
     ax, ay = (gray(a, "kept"), place(gray(b, "kept"))) if mixed else (x, y)
     if np.array_equal(x, y):
@@ -112,12 +105,10 @@ def visual(a, b, ignore):
 
     def differences(m):
         """Unmatched ink on each side once B is warped onto A with the 2x3 matrix m."""
-        # Warp B's own pixels once, so a rescan with margins is not blurred by two resizes.
         direct = m[:, :2] @ grow[:, :2]
         direct = np.hstack([direct, m[:, 2:]]).astype("float32")
         z = cv.warpAffine(full, direct, (w, h), borderValue=255, flags=cv.INTER_LINEAR)
         u = x.copy()
-        # Ink that B's frame never covered after warping is unknown, not removed.
         seen = cv.warpAffine(
             np.ones_like(full), direct, (w, h), borderValue=0, flags=cv.INTER_NEAREST
         )
@@ -142,7 +133,6 @@ def visual(a, b, ignore):
         m = np.float32([[1, 0, -round(dx)], [0, 1, -round(dy)]])
         found = differences(m)
     if not found or len(found[0]) + len(found[1]) > 40:
-        # A pure shift left too much unexplained ink. Try a turned or resized scan.
         turned = similarity(ax, ay)
         if turned is not None:
             warped = cv.warpAffine(ay, turned, (w, h), borderValue=255)
@@ -190,7 +180,6 @@ def visual(a, b, ignore):
         "regions": changes,
         "aligned": True,
         "offset": [float(-m[0, 2]) / w, float(-m[1, 2]) / h],
-        # B to A in pixels of the comparison image, for overlays of turned or resized scans.
         "transform": [[float(v) for v in row] for row in m],
         "turned": round(degrees(atan2(m[1, 0], m[0, 0])), 2),
         "scale": round(hypot(m[0, 0], m[1, 0]), 4),
@@ -235,7 +224,6 @@ def semantic(left, right, offset=(0, 0)):
                 "a": a and a["box"],
                 "b": b and b["box"],
                 "source": (b or a)["id"],
-                # Whole-record changes keep their fields so callers need not parse the summary text.
                 "record": None if status == "Changed" else (b or a)["fields"],
                 "meaning": meaning(old, new)
                 if status == "Changed" and (a or b)["kind"] == "callout"
@@ -246,7 +234,6 @@ def semantic(left, right, offset=(0, 0)):
     def distance(a, b):
         return dist([a["box"][i] + offset[i] for i in (0, 1)], b["box"][:2])
 
-    # Reserve unchanged occurrences first. A nearby insertion must not steal a match.
     pending = []
     for a in left:
         matches = [

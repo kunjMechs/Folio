@@ -47,7 +47,6 @@ def test_rotated_tolerance_across_a_tile_seam_is_read_whole_and_once(tmp_path):
     sheet.paste(stamp("Part number: AB-12"), (300, 300))
     sheet.paste(stamp("Material: Steel"), (300, 500))
     note = stamp("Ø12 ±0.10", 34, 300, 70).rotate(90, expand=True)
-    # OCR tiles meet at y = 2725. The sideways note straddles that line.
     sheet.paste(note, (2000, 2725 - note.height // 2))
     target = tmp_path / "seam.png"
     sheet.save(target)

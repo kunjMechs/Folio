@@ -13,7 +13,6 @@ from app import api, store, vision, worker
 def main():
     key, model = vision.configuration()
     if not key:
-        # Verify connectivity without submitting a drawing.
         try:
             r = httpx.get(
                 "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite",

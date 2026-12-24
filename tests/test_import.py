@@ -34,7 +34,6 @@ def test_interrupted_sheet_recovers_without_duplicate_rows(client):
     import sys
 
     upload(client)
-    # A new process claims work and terminates without finishing its sheet.
     env = dict(os.environ, REVIEW_HOME=str(store.ROOT))
     result = subprocess.run(
         [
@@ -105,7 +104,6 @@ def test_full_package_retries_one_failed_sheet_and_retains_its_neighbours(
 
         fault.setattr(worker.subprocess, "run", fail)
         fault.setattr(store, "RETRY_SECONDS", 0)
-        # The sheet is retried on its own until the attempt budget is spent.
         for expected in ("queued", "queued", "failed"):
             assert worker.step()
             assert (
@@ -158,7 +156,6 @@ def test_failed_attempt_waits_before_its_retry(client, monkeypatch):
     first, second = client.get("/api/projects/test").json()["sheets"]
     assert first["state"] == "queued" and 55 < first["retry_in"] <= 75
     assert first["error"] == "slow" and first["attempt"] == 1
-    # The waiting sheet does not hold up its neighbour, and is not taken early.
     assert store.claim()["sheet"] == second["id"]
     assert store.claim() is None
 
@@ -169,7 +166,6 @@ def test_launch_resumes_work_left_running(client):
     assert store.recover() == 1
     again = store.claim()
     assert again["sheet"] == left["sheet"] and again["attempt"] == 2
-    # The earlier holder of the lease can no longer write.
     assert not store.finish(left, [])
     assert store.finish(again, [])
     assert [a["outcome"] for a in client.get("/api/sheets/1/attempts").json()] == [

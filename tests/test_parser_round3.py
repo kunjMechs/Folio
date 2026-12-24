@@ -60,9 +60,6 @@ BOM = [
 WANT = [dict(zip(("item", "name", "qty", "material"), r, strict=True)) for r in BOM]
 
 
-# 1. Sign-off grid
-
-
 def test_a_label_word_is_never_a_title_value(tmp_path):
     def draw(p):
         ruled(
@@ -89,9 +86,6 @@ def test_label_stacked_over_another_label_takes_nothing(tmp_path):
             p.insert_text((600, 500 + 14 * i), t, fontsize=9)
 
     assert titles(read(tmp_path, draw)) == {}
-
-
-# 2, 3. Parts lists by header name
 
 
 @pytest.mark.parametrize(
@@ -144,9 +138,6 @@ def test_level_part_number_and_remarks_columns_go_to_extra(tmp_path):
     assert [r["flag"] for r in rows] == [False, True, True, True]
 
 
-# 4, 7. Every table on the sheet
-
-
 @pytest.mark.parametrize("second", [(460, 60), (60, 300)])
 def test_second_parts_list_is_read_and_numbered(tmp_path, second):
     head = ["ITEM", "NAME", "QTY", "MATERIAL"]
@@ -169,9 +160,6 @@ def test_second_parts_list_is_read_and_numbered(tmp_path, second):
     assert {r["fields"]["material"] for r in rows} == {"CF8M", "CU/FE", "FE"}
 
 
-# 5. Text beyond the frame is not a cell
-
-
 @pytest.mark.parametrize("frame", [True, False])
 def test_callout_on_a_row_baseline_right_of_the_table_stays_out(tmp_path, frame):
     table = [["ITEM", "NAME", "QTY", "MATERIAL"]] + BOM
@@ -188,9 +176,6 @@ def test_callout_on_a_row_baseline_right_of_the_table_stays_out(tmp_path, frame)
     rows = read(tmp_path, draw)
     assert boms(rows) == WANT
     assert texts(rows) == ["Ø12.00 +0.05/-0.02"]
-
-
-# 6. Callouts
 
 
 @pytest.mark.parametrize(
@@ -228,7 +213,6 @@ def test_callout_detail_keeps_what_the_numbers_do_not():
     assert classify("25.4 [1.000]")["alternate"] == 1.0
     assert classify("Ø25 H7/g6")["fit"] == "H7/g6"
     assert "alternate" not in classify("25.4")
-    # A fraction, a scale and a date are not a pair of limits.
     for t in ("1/2", "1:50", "2024-03-05", "58-62 HRC"):
         assert classify(t)["upper"] is None, t
 
@@ -237,7 +221,6 @@ def test_stacked_limits_without_a_nominal_are_one_callout(tmp_path):
     def draw(p):
         p.insert_text((300, 500), "20.05", fontsize=9)
         p.insert_text((300, 510), "20.00", fontsize=9)
-        # Two unrelated dimensions one above the other stay apart.
         p.insert_text((500, 500), "20.05", fontsize=9)
         p.insert_text((500, 510), "35.00", fontsize=9)
 
@@ -284,9 +267,6 @@ def test_numbered_notes_are_one_callout_each(tmp_path):
     assert titles(rows) == {"units": "mm"}
 
 
-# 8. Inline title aliases
-
-
 def test_inline_title_aliases(tmp_path):
     rows = lone(
         tmp_path,
@@ -304,16 +284,12 @@ def test_inline_title_aliases(tmp_path):
     assert texts(rows) == []
 
 
-# 9. Nothing vanishes
-
-
 def test_text_that_matches_no_pattern_is_a_flagged_note(tmp_path):
     def draw(p):
         p.insert_text((60, 100), "GRAIN DIRECTION", fontsize=10)
         p.insert_text((60, 200), "SECTION A-A", fontsize=10)
         p.insert_text((60, 300), "[2.65]", fontsize=10)
         p.insert_text((300, 300), "TOP VIEW", fontsize=10)
-        # Zone markers on the border and stray characters.
         for k in range(8):
             p.insert_text((50 + k * 100, 590), str(8 - k), fontsize=7)
         for k, c in enumerate("ABCDEF"):
@@ -346,9 +322,6 @@ def test_cells_of_an_unreadable_table_are_notes_not_titles_or_dimensions(tmp_pat
     )
 
 
-# OCR path
-
-
 def scan(tmp_path, draw, turn=0, skew=0):
     with fitz.open(sheet(tmp_path, draw)) as d:
         pix = d[0].get_pixmap(dpi=300, alpha=False)
@@ -379,7 +352,6 @@ def test_skewed_scan_is_straightened_before_reading(tmp_path):
     got = {r["fields"]["text"]: r for r in rows if r["kind"] == "callout"}
     assert {"10 +0.2/0", "1.250", "100"} <= set(got)
     assert titles(rows) == {"part": "0042-7", "revision": "B", "scale": "1:2"}
-    # The box is in the pixels of the skewed original.
     a = np.asarray(Image.open(tmp_path / "sheet.png").convert("L"))
     l, t, r, b = got["100"]["box"]
     crop = a[int(t * h) : int(b * h) + 1, int(l * w) : int(r * w) + 1]
@@ -419,7 +391,6 @@ def test_sideways_scan_reads_the_table_cell_by_cell(tmp_path):
         for i, pn, n, q, m, _ in table[1:]
     ]
     assert "SEE NOTE 3" not in texts(rows)
-    # Rotated 90° counter-clockwise, the table's rows run up the left edge.
     for r in found:
         l, t, u, v = r["box"]
         assert u - l < v - t and l < 0.4

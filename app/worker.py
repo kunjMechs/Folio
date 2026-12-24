@@ -30,7 +30,7 @@ def assist(transport=None):
             store.suggestion(job["record"], model, error="Provider stayed busy")
         else:
             store.suggestion(job["record"], model, wait=busy.retry_after)
-    except Exception as e:  # noqa: BLE001 - one bad reply must not stop the queue
+    except Exception as e:  # noqa: BLE001
         store.suggestion(job["record"], model, error=type(e).__name__)
     return True
 
@@ -60,7 +60,7 @@ def step():
                 len(rows),
                 job["attempt"],
             )
-    except Exception as e:  # noqa: BLE001 - isolate each job and persist its failure before claiming another
+    except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         store.finish(job, [], str(e)[:200])
     return True

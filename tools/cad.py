@@ -1,7 +1,6 @@
 """Run with the FreeCAD bundled Python. Inputs and outputs are local files."""
 
 # isort: off
-# FreeCAD initializes the Python global namespace on import.
 import FreeCAD as cad
 import Part
 import json

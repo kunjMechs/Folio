@@ -19,7 +19,7 @@ def page(text=("Part number: 00417-A", "Rev: C", "Ø12 ±0.10")):
 
 
 def raster(fmt):
-    _doc, p = page()  # the page lives only while its document does
+    _doc, p = page()
     pix = p.get_pixmap(dpi=200)
     out = io.BytesIO()
     Image.frombytes("RGB", (pix.width, pix.height), pix.samples).save(out, fmt)
@@ -44,9 +44,8 @@ def values(client, name, data):
 
 
 def test_svg_keeps_vector_text(client):
-    _doc, p = page()  # the page lives only while its document does
+    _doc, p = page()
     found = values(client, "plan.svg", p.get_svg_image(text_as_path=False).encode())
-    # Leading zeros survive and the text is read from the file, not from pixels.
     assert found["part"] == ("00417-A", "Vector")
     assert found["revision"][0] == "C"
 

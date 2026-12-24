@@ -75,7 +75,6 @@ export const Viewer = forwardRef(function Viewer(
     x: (vw - W * fitK) / 2,
     y: (vh - H * fitK) / 2,
   });
-  // Event listeners and the imperative handle read the latest geometry from here.
   const live = useRef<any>(null);
   live.current = { fitK, vw, vh, H, marks, view, fitted };
 
@@ -103,7 +102,6 @@ export const Viewer = forwardRef(function Viewer(
   useEffect(() => onZoom(Math.round((t.k / fitK) * 100)), [t.k, fitK]);
 
   const fingers = useRef(new Map<number, number[]>());
-  // The pointer may already be gone when capture is requested. Panning goes on without it.
   const hold = (el: Element, id: number) => {
     try {
       el.setPointerCapture(id);
@@ -112,7 +110,6 @@ export const Viewer = forwardRef(function Viewer(
   function lift(e: React.PointerEvent) {
     const p = fingers.current;
     p.delete(e.pointerId);
-    // The finger that stays down carries on as a drag.
     const [rest] = [...p.values()];
     drag.current = rest ? [rest[0], rest[1], 1] : null;
   }
@@ -163,7 +160,6 @@ export const Viewer = forwardRef(function Viewer(
     reveal: (key: string, zoom?: boolean) => {
       reveal(key, zoom);
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      // A ring closes on the box as the zoom settles, so the eye lands on it.
       for (const el of stage.current!.querySelectorAll(".pin.sel"))
         el.animate(
           [
@@ -200,8 +196,6 @@ export const Viewer = forwardRef(function Viewer(
     return () => el.removeEventListener("wheel", wheel);
   }, []);
 
-  // Compare reports how B maps onto A. Draw A in B's frame with the inverse, so
-  // shifted, turned or resized scans coincide and A's pins follow A's ink.
   let frameA: string | undefined;
   if (view === "overlay" && diff) {
     const m = diff.transform || [
@@ -225,7 +219,6 @@ export const Viewer = forwardRef(function Viewer(
     const z = Math.min(6, Math.ceil(Math.log2(px / 768))),
       n = 2 ** z,
       out = [];
-    // One spare tile each way covers A's shifted frame in the overlay.
     for (
       let i = Math.max(0, Math.floor((-t.x / (W * t.k)) * n) - 1);
       i < Math.min(n, Math.ceil(((vw - t.x) / (W * t.k)) * n) + 1);
@@ -313,7 +306,6 @@ export const Viewer = forwardRef(function Viewer(
     const sheet = sides.length > 1 ? base : sides[0] === "a" ? a : b;
     const Hs = Math.round((W * sheet.h) / sheet.w);
     const last = sides[sides.length - 1];
-    // Sheets of different proportions stay centred against each other in split view.
     const dy = ((H - Hs) / 2) * t.k;
     return (
       <div className="pane" key={index}>
@@ -339,12 +331,10 @@ export const Viewer = forwardRef(function Viewer(
           ref={index ? undefined : vp}
           onContextMenu={(e) => onMenu(e, null)}
           onPointerDown={(e) => {
-            // On macOS a Ctrl-click opens the menu, so it must not start a drag.
             if (marking || e.button !== 0 || e.ctrlKey) return;
             const p = fingers.current;
             p.set(e.pointerId, [e.clientX, e.clientY]);
             drag.current = p.size === 1 ? [e.clientX, e.clientY, 0] : null;
-            // Two fingers pinch. Keep both even when one slides off the pane.
             if (p.size === 2)
               for (const id of p.keys()) hold(e.currentTarget, id);
           }}
@@ -376,7 +366,6 @@ export const Viewer = forwardRef(function Viewer(
             }
             if (!drag.current) return;
             const [px, py, moving] = drag.current;
-            // A drag may start on a box. Capture only once it moves, so a plain click still selects.
             if (!moving) {
               if (Math.hypot(e.clientX - px, e.clientY - py) < 4) return;
               hold(e.currentTarget, e.pointerId);

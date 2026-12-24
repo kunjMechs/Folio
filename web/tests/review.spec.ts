@@ -55,7 +55,6 @@ test("demo review", async ({ page }) => {
   await page.screenshot({ path: "../.work/demo.png" });
   await tab(page, "BOM").click();
   await row(page, "Socket cap screw").click();
-  // The form opens in the properties panel, not in a dialog.
   await button(page, "Correct value").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await button(page, "Save correction").click();
@@ -88,7 +87,6 @@ test("confirm pairing and register translated overlay", async ({ page }) => {
     timeout: 12000,
   });
   await button(page, "Overlay").click();
-  // Revision A is drawn in B's frame, so the shifted scan coincides.
   await expect(page.locator(".sheet .frame")).toHaveCSS("transform", /matrix/);
   await expect(page.locator(".sheet .frame")).not.toHaveCSS(
     "transform",
@@ -175,7 +173,6 @@ test("compare with keyboard, sheet navigation, boxes and the splitter", async ({
   page,
 }) => {
   await openExample(page);
-  // Split view: 8 boxes on A (one removed, one moved, six records), 9 on B.
   await expect(page.locator(".pin")).toHaveCount(17);
   await page.keyboard.press("ArrowDown");
   await expect(page.locator("tr.sel")).toContainText("Removed");
@@ -239,7 +236,6 @@ test("trace a difference to both sources without losing context", async ({
   await expect(sources).toContainText("Fixture-A.pdf · page 1");
   await expect(sources).toContainText("Fixture-B.pdf · page 2");
   await expect(page.locator(".pin.sel")).toHaveCount(2);
-  // A box on the drawing selects the same change in the grid.
   await page.getByRole("button", { name: /Locate 9 .* on B/ }).click();
   await expect(page.locator("tr.sel")).toContainText("Socket cap screw");
   await button(page, "Correct value").click();
@@ -262,7 +258,6 @@ test("zoom toward the cursor, pan, and return focus from a dialog", async ({
   await expect(page.locator(".zoomv")).toHaveText("125%");
   await button(page, "Fit drawing").click();
   await expect(page.locator(".zoomv")).toHaveText("100%");
-  // The point under the cursor stays put while the wheel zooms.
   await page.waitForTimeout(300);
   const pin = page.getByRole("button", { name: /Locate 3 .* on B/ });
   const at = (await pin.boundingBox())!;
@@ -278,7 +273,6 @@ test("zoom toward the cursor, pan, and return focus from a dialog", async ({
   await page.mouse.move(at.x + 210, at.y + 170, { steps: 4 });
   await page.mouse.up();
   const panned = (await pin.boundingBox())!;
-  // A drag pans even when it starts on a change box.
   expect(Math.round(panned.x - zoomed.x)).toBe(60);
   expect(Math.round(panned.y - zoomed.y)).toBe(20);
   await expect(page.locator("tr.sel")).toHaveCount(0);
@@ -303,7 +297,6 @@ test("import both revisions, trace assemblies, correct and verify all downloads"
   await expect(page.getByLabel("Properties")).toContainText(
     "3 · Locator assembly",
   );
-  // Item 3.1 folds away under its parent.
   await button(page, "Item 3 sub-items").click();
   await expect(child).toHaveCount(0);
   await button(page, "Item 3 sub-items").click();
@@ -357,7 +350,6 @@ test("accept an uncertain reading as read and keep the audit trail", async ({
   await expect(heading).toContainText("Needs review");
   await heading.click();
   await button(page, "Mark confirmed").click();
-  // Nothing is accepted without a name and a reason.
   await button(page, "Save confirmation").click();
   await expect(page.getByRole("alert")).toContainText("required");
   await page.getByLabel("Reviewer", { exact: true }).fill("R. Mehta");
@@ -403,7 +395,6 @@ test("attach a second source region to a record", async ({ page }) => {
     await page.getByLabel("Reason", { exact: true }).fill(reason);
     await button(page, action).click();
   };
-  // The region is not kept until someone signs for it.
   await button(page, "Save source region").click();
   await expect(page.getByRole("alert")).toContainText("required");
   await sign("Save source region", "Part number repeats here");
@@ -415,7 +406,6 @@ test("attach a second source region to a record", async ({ page }) => {
   await expect(props).toContainText("Source 2");
   await expect(props.getByAltText(/Source region/)).toHaveCount(1);
   await button(page, "Remove source 2").click();
-  // The form opens below the crops and must come into view by itself.
   await expect(button(page, "Remove source region")).toBeInViewport({
     ratio: 1,
   });
@@ -462,7 +452,6 @@ test("pinch with two fingers to zoom between them", async ({ browser }) => {
   for (const gap of [60, 80, 100, 120]) await touch("touchMove", gap);
   await touch("touchEnd", 0);
   await expect(page.locator(".zoomv")).toHaveText("300%");
-  // The sheet grows away from the midpoint of the two fingers.
   const after = (await pin.boundingBox())!;
   expect((after.x - x) / (before.x - x)).toBeCloseTo(3, 1);
   expect((after.y - y) / (before.y - y)).toBeCloseTo(3, 1);
@@ -484,7 +473,6 @@ test("ask before sending to the cloud in the app's own dialog", async ({
   await page.route("**/api/health", (route) =>
     route.fulfill({ json: { ocr: true, jobs: {}, vision_configured: true } }),
   );
-  // Stub every cloud route so the test never reaches Gemini.
   const sent: string[] = [];
   await page.route(/\/assist$|\/api\/vision\//, (route) => {
     sent.push(route.request().url());
@@ -544,7 +532,6 @@ test("review and correct with the mouse only", async ({ page }) => {
   await page.screenshot({ path: "../.work/mouse-controls.png" });
   await button(page, "Clear selection").click();
   await expect(page.locator("tr.sel")).toHaveCount(0);
-  // The buttons stay inside the window at tablet width.
   await page.setViewportSize({ width: 900, height: 800 });
   const box = (await button(page, "Clear selection").boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(900);
@@ -570,14 +557,12 @@ test("right-click and the actions column reach every row action", async ({
   const item = (name: string) =>
     menu.getByRole("menuitem", { name, exact: true });
   await openExample(page);
-  // A geometry row has evidence but no value to correct.
   await row(page, /DetectedMoved/).click({ button: "right" });
   await expect(page.locator("tr.sel")).toContainText("Moved");
   await expect(item("Correct value")).toBeDisabled();
   await item("Show evidence").click();
   await expect(menu).toHaveCount(0);
   await expect(page.locator(".zoomv")).not.toHaveText("100%");
-  // Empty drawing space.
   await page
     .locator(".vp")
     .first()
@@ -585,7 +570,6 @@ test("right-click and the actions column reach every row action", async ({
   await page.screenshot({ path: "../.work/menu-sheet.png" });
   await item("Fit drawing").click();
   await expect(page.locator(".zoomv")).toHaveText("100%");
-  // A box on the drawing.
   await page
     .getByRole("button", { name: /Locate 3 .* on B/ })
     .click({ button: "right" });
@@ -593,7 +577,6 @@ test("right-click and the actions column reach every row action", async ({
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(page.locator("tr.sel")).toHaveCount(1);
-  // The actions column.
   await tab(page, "BOM").click();
   await row(page, "Dowel pin")
     .getByRole("button", { name: /^Actions for/ })
@@ -607,7 +590,6 @@ test("right-click and the actions column reach every row action", async ({
     "Dowel pin",
   );
   await page.getByLabel("Reason", { exact: true }).fill("Draft");
-  // The pencil on another row starts that row's form, without the old draft.
   await row(page, "Locator assembly")
     .getByRole("button", { name: /^Correct / })
     .click();
@@ -627,7 +609,6 @@ test("motion marks saves and evidence, and respects reduced motion", async ({
   page,
 }) => {
   await openExample(page);
-  // Record what runs, because the effects are over within a second.
   await page.evaluate(() => {
     const seen = ((window as any).seen = [] as string[]);
     const on = (e: any) =>
@@ -711,7 +692,6 @@ test("name limits, retries and unread sheets as they are", async ({ page }) => {
   await row(page, /120/).filter({ hasText: "dimension" }).first().click();
   await expect(limits).toHaveText(/^max 120/);
 
-  // The second try is running, so it is attempt 2 and nothing is counting down.
   state = { state: "running", attempt: 2, retry_in: 0 };
   await page.reload();
   await expect(page.locator(".status .warn")).toContainText(
@@ -754,7 +734,6 @@ test("never show a guessed sheet pair while the server pairs sheets", async ({
   await page.reload();
   await tab(page, "Fields").click();
   await expect(page.locator(".status")).toContainText("4 of 4 sheets read");
-  // Sheet 01 is page 2 of B. Pairing by position would list page 1 here.
   await expect(page.locator("tr.row")).toHaveCount(0);
   await expect(tab(page, "Changes")).toBeVisible();
   release();
@@ -762,7 +741,6 @@ test("never show a guessed sheet pair while the server pairs sheets", async ({
   await expect(page.getByLabel("Properties")).toContainText(
     "Fixture-B.pdf · page 2",
   );
-  // Without an answer the drawings stay reachable, paired by position.
   await page.unroute("**/changes");
   await page.route("**/changes", (route) => route.fulfill({ status: 500 }));
   await page.reload();
@@ -780,7 +758,6 @@ test("switch between light and dark and keep the choice", async ({ page }) => {
     "background-color",
     "rgb(38, 44, 52)",
   );
-  // The drawing is evidence and stays as printed.
   await expect(paper).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await page.reload();
   await expect(root).toHaveAttribute("data-theme", "dark");

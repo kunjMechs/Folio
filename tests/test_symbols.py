@@ -197,7 +197,6 @@ def test_number_evidence_survives_a_broken_neighbour():
         "29",
         "30",
     ]
-    # Never manufacture a missing number or force a choice when OCR is ambiguous.
     assert resolve_digits(["7", "8", "8", "10"], [set(), set(), {"8", "9"}, set()]) == [
         "7",
         "8",
@@ -217,7 +216,6 @@ def test_keep_nonsequential_part_codes_without_corroborating_ink():
 def test_sideways_dimension_on_upright_scan(name):
     rows = extract("samples/" + name, 0)
     callouts = [r for r in rows if r["kind"] == "callout"]
-    # The balloon is found on the PNG scans. JPEG compression still hides it.
     assert len([r for r in callouts if r["detail"]["type"] != "balloon"]) == 4
     assert any(r["detail"]["type"] == "balloon" for r in callouts) or name.endswith(
         "jpg"

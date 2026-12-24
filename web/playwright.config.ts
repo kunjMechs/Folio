@@ -1,6 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
-  // One server and one database serve every test.
   workers: 1,
   use: { baseURL: "http://127.0.0.1:8049" },
   projects: [

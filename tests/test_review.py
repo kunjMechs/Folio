@@ -212,7 +212,6 @@ def test_health_reports_queue_without_credentials(client, monkeypatch):
 
 
 def test_realistic_large_seam(tmp_path):
-    # The word touches the end of the first 3800px tile.
     from PIL import Image
 
     from app.extract import scan
@@ -250,7 +249,6 @@ def test_bom_actual_diff_and_control():
         ]
     )
     assert not semantic(a, list(reversed(a)))
-    # A different issue date and revision are still changes on the detail page.
     assert {c["field"] for c in semantic(rows("A", 1), rows("B", 0))} == {
         "revision",
         "date",
@@ -319,7 +317,6 @@ def test_ocr_extra_on_identical_ink_is_not_a_revision(client):
 def test_seeded_feature_locations_and_source_boxes(fmt):
     from app.compare import visual
 
-    # Coordinates from the mechanical drawing layout (1000 x 680).
     def box(x, y, w, h):
         return ((x - w) / 1000, (y - h) / 680, (x + w) / 1000, (y + h) / 680)
 

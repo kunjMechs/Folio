@@ -36,7 +36,6 @@ def test_revision_scanned_at_an_angle_reports_the_same_changes(tmp_path):
     turned = visual(A, scanned(tmp_path, "Scan-B.png", 2.0, 0.97), [])
     assert turned["aligned"] and kinds(turned) == kinds(straight)
     assert kinds(straight).count("Moved") == 1
-    # Each box of the turned scan lands on that scan's own pixels, inside the sheet.
     for r in turned["regions"]:
         for box in (r["a"], r["b"]):
             assert box is None or (

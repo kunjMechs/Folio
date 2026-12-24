@@ -7,7 +7,6 @@ export type Item = {
   hint?: string;
 };
 
-/** Pointer menu. Mount it with a new key for each opening. */
 export function Menu({
   x,
   y,
@@ -23,8 +22,6 @@ export function Menu({
   const opener = useRef(document.activeElement as HTMLElement | null);
   const [at, setAt] = useState([x, y]);
   useLayoutEffect(() => {
-    // Keep the whole menu inside the window.
-    // Layout size, because the opening scale shrinks the bounding rectangle.
     const { offsetWidth: w, offsetHeight: h } = ref.current!;
     setAt([
       Math.max(4, Math.min(x, window.innerWidth - w - 4)),
@@ -63,7 +60,6 @@ export function Menu({
       }}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
-        // The page shortcuts stay quiet while the menu is open.
         e.stopPropagation();
         if (e.key === "Escape" || e.key === "Tab") {
           e.preventDefault();

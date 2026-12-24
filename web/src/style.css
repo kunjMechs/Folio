@@ -1,10 +1,8 @@
-/* Three close cool grays: window, panel, grid. Drawings and source crops are paper: they keep the light values in both themes. */
 :root,.world,.crop{
   --win:#dfe3e8; --panel:#eceef2; --grid:#f8f9fb; --canvas:#c5cad2;
   --line:#a9b0bb; --line-soft:#d2d7de; --edge:#7d8795; --frame:#5d6673;
   --ink:#14181d; --ink-2:#434c59; --hint:#5b6472;
   --field:#fff; --lift:#fff; --press:#cdd3db; --thumb:#8d96a3;
-  /* --sel sits under white text. --accent is the same blue as text, border or focus ring. */
   --sel:#0b5cad; --sel-dark:#084a8c; --accent:#0b5cad; --hover:#e3ecf6;
   --amber:#8a5200; --amber-bg:#fbe7bd; --amber-line:#b87400; --amber-ink:#3d2500; --amber-hover:#f6dca4;
   --red:#8c1c13; --red-bg:#fadcd8; --red-hover:#f6cdc8; --green:#0d5a28; --green-bg:#d5efdb; --green-hover:#c3e7cb;
@@ -42,7 +40,6 @@ h1,h2,p{margin:0;font-size:inherit}
 
 .app{height:100%;display:flex;flex-direction:column}
 
-/* toolbar */
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 8px;background:var(--win);border-bottom:1px solid var(--line)}
 .proj{display:flex;align-items:center;gap:6px;margin-right:6px;white-space:nowrap;min-width:0}
 .proj h1{font-weight:400;color:var(--ink-2)}
@@ -70,12 +67,10 @@ h1,h2,p{margin:0;font-size:inherit}
 .pick.name{font-size:var(--fs-l);font-weight:600;max-width:260px}
 .pick.rev{max-width:150px;font-family:var(--mono);font-size:var(--fs-s)}
 
-/* notices: one line each, only when something needs a decision */
 .notices:not([hidden]){display:flex;flex-direction:column}
 .notice{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:26px;padding:3px 8px;background:var(--amber-bg);border-bottom:1px solid var(--amber-line);color:var(--amber-ink)}
 .notice .btn{height:22px;padding:0 8px}
 
-/* workstation */
 .main{flex:1;display:grid;min-height:0;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr) 7px var(--gridh);grid-template-areas:"stage props" "handle handle" "grid grid"}
 .stage{grid-area:stage;position:relative;display:flex;min-width:0;min-height:0;background:var(--canvas)}
 .stage.empty{align-items:center;justify-content:center;color:var(--ink-2)}
@@ -93,7 +88,6 @@ h1,h2,p{margin:0;font-size:inherit}
 .sheet{position:absolute;inset:0;background:#fff;isolation:isolate;outline:calc(1px*var(--inv)) solid var(--frame)}
 .frame{position:absolute;inset:0;transform-origin:0 0;pointer-events:none}
 .frame .pin{pointer-events:auto}
-/* each print is tinted with a screen blend and the two are multiplied: ink on both sides reads black */
 .ink{position:absolute;inset:0;mix-blend-mode:multiply;isolation:isolate;background:#fff}
 .ink img{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-drag:none;pointer-events:none}
 .ink img.tile{inset:auto}
@@ -101,7 +95,6 @@ h1,h2,p{margin:0;font-size:inherit}
 [data-view=overlay] .ink.a::after{background:var(--only-a)}
 [data-view=overlay] .ink.b::after{background:var(--only-b)}
 
-/* pins: CAD selection rectangles, drawn at constant screen weight */
 .pin{position:absolute;padding:0;background:none;border:calc(1px*var(--inv)) solid var(--accent);cursor:pointer;border-radius:0}
 .pin:hover{background:rgb(11 92 173 / .1)}
 .pin .tag{position:absolute;left:calc(-1px*var(--inv));bottom:100%;transform:scale(var(--inv));transform-origin:0 100%;font:500 11px/14px var(--mono);padding:0 3px;background:#fff;color:var(--accent);border:1px solid var(--accent);border-bottom:0;white-space:nowrap}
@@ -121,13 +114,11 @@ h1,h2,p{margin:0;font-size:inherit}
 .notready p:last-child{margin:0}
 .notready strong{display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:4px}
 
-/* splitter */
 .handle{grid-area:handle;background:var(--win);border:solid var(--line);border-width:1px 0;cursor:row-resize;display:flex;align-items:center;justify-content:center;touch-action:none}
 .handle::before{content:"";width:32px;height:1px;background:var(--ink-2);box-shadow:0 2px 0 var(--ink-2)}
 .handle:hover,.handle.drag{background:var(--press)}
 .handle:focus-visible{outline-offset:-2px}
 
-/* data grid */
 .gridpane{grid-area:grid;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel)}
 .tabs{display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line);flex:none}
 .tab{height:25px;padding:0 10px;border:1px solid transparent;border-bottom:0;border-radius:2px 2px 0 0;background:none;cursor:pointer;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;margin-bottom:-1px;transition:background-color 150ms}
@@ -179,7 +170,6 @@ td.act{background:var(--grid);padding:0 4px}
 tr.row.sel .link{color:#fff}
 .empty{padding:14px 10px;color:var(--ink-2)}
 
-/* properties */
 .props{grid-area:props;border-left:1px solid var(--line);background:var(--panel);overflow:auto;min-height:0}
 .ph{min-height:22px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px;background:var(--win);border-bottom:1px solid var(--line);font-weight:600;position:sticky;top:0;z-index:1}
 .ph span{font-weight:400;color:var(--ink-2)}
@@ -200,7 +190,6 @@ figcaption{border-top:1px solid var(--line-soft);background:var(--grid);padding:
 figcaption b{color:var(--ink);font-weight:600}
 figcaption .mono{display:block;color:var(--ink)}
 .corr{padding:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-/* closed state stays reachable under long evidence */
 div.corr{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);margin-top:-1px}
 form.corr{display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 8px}
 form.corr label{color:var(--ink-2)}
@@ -218,7 +207,6 @@ form.corr :is(.err,.acts){grid-column:2}
 .check{display:flex;align-items:flex-start;gap:6px;padding:8px;border-top:1px solid var(--line-soft)}
 .check input{margin:2px 0 0;accent-color:var(--accent)}
 
-/* status bar */
 .status{display:flex;align-items:stretch;min-height:22px;background:var(--win);border-top:1px solid var(--line);font-size:var(--fs-s);color:var(--ink-2);white-space:nowrap;overflow:hidden}
 .status>*{display:flex;align-items:center;gap:5px;padding:0 8px;border-right:1px solid var(--line)}
 .status .warn{background:var(--amber-bg);color:var(--amber);font-weight:500}
@@ -234,7 +222,6 @@ form.corr :is(.err,.acts){grid-column:2}
 .hints button:disabled{color:var(--ink-2);opacity:.6;cursor:default}
 .hints button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 
-/* right-click and row action menu */
 .menu{position:fixed;z-index:30;min-width:190px;padding:3px;background:var(--panel);border:1px solid var(--frame);box-shadow:0 4px 14px rgb(20 24 29 / .25)}
 .menu:focus{outline:0}
 .menu button{display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;min-height:26px;padding:0 8px;border:0;border-radius:2px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
@@ -242,7 +229,6 @@ form.corr :is(.err,.acts){grid-column:2}
 .menu button:disabled{color:var(--ink-2);opacity:.6;cursor:default}
 .menu kbd{font:11px var(--mono);opacity:.75}
 
-/* dialogs: import, export, STEP, cloud consent */
 .shade{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:12px;background:rgb(20 24 29 / .5)}
 .dialog{width:min(460px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--frame)}
 .dialog form{display:grid;gap:8px;padding:10px}
@@ -285,7 +271,6 @@ form.corr :is(.err,.acts){grid-column:2}
   .ev{grid-template-columns:1fr}
   .pick,.pick.name{max-width:170px}
 }
-/* motion: occasional surfaces only. Row stepping, tabs and view switches stay instant. */
 .btn{transition:background-color 150ms,border-color 150ms,transform 120ms var(--ease-out)}
 .btn:not(.seg *):active:enabled,.act .tw:active{transform:scale(.97)}
 .menu{transition:opacity 140ms var(--ease-out),transform 140ms var(--ease-out)}
@@ -300,23 +285,18 @@ form.corr{transition:opacity 180ms var(--ease-out),transform 180ms var(--ease-ou
   form.corr{opacity:0;transform:translateY(6px)}
   .msg{opacity:0;transform:translateY(6px)}
 }
-/* A saved row glows once, so the reviewer sees where the value landed. */
 @keyframes saved{from{box-shadow:inset 0 0 0 99px rgb(60 190 110 / .55)}to{box-shadow:inset 0 0 0 99px rgb(60 190 110 / 0)}}
 tr.row.saved td{animation:saved 900ms var(--ease-out)}
-/* Sheets read so far, along the top edge of the status bar. */
 .status{position:relative}
 .status>.load{position:absolute;inset:0 0 auto;height:2px;min-height:0;padding:0;border:0;background:var(--accent);transform-origin:0 0;opacity:0;transition:transform 300ms var(--ease-out),opacity 300ms ease 200ms}
 .status>.load.on{opacity:1}
-/* A scan line passes over the crop while the cloud reads it. */
 @keyframes scan{from{transform:translateY(-100%)}to{transform:none}}
 .reading .crop::after{content:"";position:absolute;inset:0;border-bottom:2px solid var(--accent);background:linear-gradient(transparent 60%,rgb(11 92 173 / .22));animation:scan 1.4s linear infinite}
 @media (prefers-reduced-motion:reduce){
-  /* Keep fades and colour, drop movement. */
   *{transition-property:opacity,background-color,border-color,color!important}
   .btn:active:enabled,.act .tw:active{transform:none!important}
   .reading .crop::after{animation:none}
 }
-/* Touch: iOS zooms the page when a focused field is under 16px, and a finger needs a taller target than a cursor. */
 @media (pointer:coarse){
 input,select,textarea{font-size:16px}
 .btn,.pick,.tab,.seg button,.hints button,.menu button{min-height:32px}

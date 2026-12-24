@@ -61,7 +61,6 @@ def test_label_directly_above_its_value(tmp_path):
             (640, 414, "02/05/2026"),
             (760, 400, "SHEET:"),
             (760, 414, "1 OF 2"),
-            # A label over prose, or over a distant value, yields nothing.
             (60, 100, "MATERIAL"),
             (60, 114, "SHALL BE FREE OF BURRS"),
             (300, 100, "SCALE"),
@@ -71,7 +70,6 @@ def test_label_directly_above_its_value(tmp_path):
 
 
 def test_title_label_aliases_keep_the_value_text(tmp_path):
-    # One sheet per alias of a key: a key repeated on a sheet keeps one title row.
     assert titles(
         tmp_path,
         [

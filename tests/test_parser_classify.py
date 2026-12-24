@@ -53,7 +53,6 @@ def test_every_extracted_callout_carries_its_classification():
         == extract.classify(r["fields"]["text"]) | {"type": r["detail"]["type"]}
         for r in found
     )
-    # Only the circled item number on the sheet is typed from its geometry.
     assert [r["fields"]["text"] for r in found if r["detail"]["type"] == "balloon"] == [
         "2"
     ]

@@ -100,7 +100,6 @@ def temporary_workspace():
 def claim():
     with db() as d:
         now = time.time()
-        # An expired lease means its worker died. Requeue it, or give up after the last try.
         lost = d.execute(
             """with lost as (select id from jobs where state='running' and lease<%s
                 for update skip locked)
@@ -182,9 +181,7 @@ def anchor(d, record, sheet, box):
 
 
 def part(d, i, f, extra=None):
-    # Keep nonnumeric OCR strings in records.fields, never coerce them to zero.
     raw = f["qty"].strip()
-    # "2 EA" is a quantity of 2. The printed text stays in records.fields.
     m = re.fullmatch(
         r"([+-]?[0-9]+(?:[.][0-9]+)?)\s*(?:EA|EACH|PCS?|OFF|X)?[.]?", raw, re.IGNORECASE
     )
@@ -210,7 +207,7 @@ def part(d, i, f, extra=None):
 
 def callout(d, i, text, detail=None):
     """Store the parsed dimension or tolerance beside its text so it can be queried."""
-    from . import extract  # imported late: extract imports this module
+    from . import extract
 
     v = detail or extract.classify(text)
     d.execute(
@@ -247,12 +244,10 @@ def relink(d, sheet):
     ).fetchall()
     local, anywhere = {}, {}
     for row in parts:
-        # Two parts lists on one sheet each number from 1, so a child looks in its own table.
         local.setdefault((row["sheet"], row["tab"], row["item"]), []).append(
             row["record"]
         )
         anywhere.setdefault(row["item"], []).append(row["record"])
-    # Clear first: a renumbered row may otherwise form a loop with a link about to change.
     d.execute(
         "update records set parent=null where parent is not null and id=any(%s)",
         ([row["record"] for row in parts],),

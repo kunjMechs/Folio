@@ -70,9 +70,7 @@ def prepare(folder, inputs):
         size = path.stat().st_size
         require(size, "Empty file. Choose a drawing that has content.", 422)
         if suffix == ".svg":
-            # The upload stays beside a PDF copy that keeps its vector text and linework.
             path = drawing.svg_to_pdf(path)
-        # A multi-page TIFF becomes one lossless scan per frame, each named after its frame.
         parts = drawing.split(path)
         for k, part in enumerate(parts):
             label = Path(name).name + (f" · frame {k + 1}" if len(parts) > 1 else "")
@@ -106,7 +104,6 @@ def ingest(project, inputs, second=None):
     folder = store.ROOT / uuid.uuid4().hex
     folder.mkdir()
     try:
-        # Nothing enters the work queue until both revisions pass preflight.
         batches = [prepare(folder / "A", inputs)]
         if second:
             batches.append(prepare(folder / "B", second))
@@ -116,7 +113,6 @@ def ingest(project, inputs, second=None):
                 "insert into projects(name) values(%s) on conflict do nothing",
                 (project,),
             )
-            # The project row lock keeps two imports from taking the same revision letter.
             d.execute("select 1 from projects where name=%s for update", (project,))
             for pages in batches:
                 n = d.execute(
@@ -150,7 +146,6 @@ def ingest(project, inputs, second=None):
             "revision_id": ids[0],
             "run_id": ids[0],
             "revision_ids": ids,
-            # Accepted, because a re-import is legitimate, but never silently.
             "notices": [
                 f"{r['name']} is byte-identical to a file in revision {r['label']}."
                 for r in same
@@ -316,7 +311,6 @@ def delete_project(project: str):
             (project,),
         ).fetchall()
         require(d.execute("delete from projects where name=%s", (project,)).rowcount)
-        # Comparison results are cached by source hash. Drop them once no sheet uses that source.
         d.execute(
             """delete from cache c using unnest(%s::text[]) as x(digest)
             where strpos(c.key,x.digest)>0
@@ -437,7 +431,6 @@ def annotate(sid: int, e: Annotation):
 @app.patch("/api/records/{i}")
 def edit(i: int, e: Edit):
     with store.db() as d:
-        # Serialize edits within one sheet since a parent edit may relink siblings.
         require(
             d.execute(
                 "select sheet from jobs where sheet=(select sheet from records where id=%s) for update",
@@ -549,7 +542,6 @@ def diff(a: int, b: int, confirmed: bool = False):
                 "Verify part and sheet identifiers and confirm the pair.",
                 409,
             )
-    # Fresh extraction can produce different text masks for identical source bytes.
     masks = [r["box"] for r in left + right if r["method"].endswith("OCR")]
     mask_id = hashlib.sha256(json.dumps(masks).encode()).hexdigest()
     key = f"diff6:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}:{mask_id}"
@@ -582,7 +574,6 @@ def confirm_pair(e: Pair):
             "Choose one sheet from each of two revisions in the same project.",
             422,
         )
-        # Stored earlier revision first, whichever order the request used.
         e.a, e.b = [r["id"] for r in sorted(rows, key=lambda r: r["revision"])]
         d.execute(
             "delete from pairings where a in (%s,%s) or b in (%s,%s)", (e.a, e.b) * 2
@@ -665,10 +656,8 @@ def revision_changes(a: int, b: int):
         try:
             out.append(row | {"status": "compared"} | diff(x["id"], y["id"]))
         except HTTPException:
-            # Identity differs or is missing. A reviewer must confirm before comparison.
             out.append(row | {"status": "confirm"})
     compared = [p for p in out if p["status"] == "compared"]
-    # A parts row that only moved to another sheet is one change, not a removal and an addition.
     gone = [
         (p, c) for p in compared for c in p["changes"] if c["type"] == "Check removal"
     ]
@@ -706,7 +695,6 @@ def revision_changes(a: int, b: int):
     counted = set()
     for p in compared:
         for c in p["regions"] + p["changes"]:
-            # A title or parts value repeated on several sheets is one change to the package.
             key = c.get("kind") in ("title", "bom") and (
                 c["type"],
                 c["kind"],
@@ -727,9 +715,7 @@ def revision_changes(a: int, b: int):
         "added_sheets": [s["id"] for s in added],
         "removed_sheets": [s["id"] for s in removed],
         "summary": summary,
-        # Same bytes on both sides: nothing can differ, and the reviewer should know why.
         "identical": scope[0]["files"] == scope[1]["files"],
-        # Absence can only be reported once every sheet was read and every pair was accepted.
         "complete": len(compared) == len(out) and all(p["aligned"] for p in compared),
     }
 

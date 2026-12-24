@@ -149,7 +149,6 @@ def request(
                 httpx.RemoteProtocolError,
             ):
                 pass
-            # A long pause goes back to the caller, which can queue the retry.
             if delay > 30 or n == tries - 1:
                 break
             sleep(delay)

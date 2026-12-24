@@ -56,7 +56,6 @@ def test_confirm_refuses_a_record_that_needs_no_review(client):
         client.post(f"/api/records/{plain['id']}/confirm", json=body(plain)).status_code
         == 409
     )
-    # A second confirmation of the same record has nothing left to confirm.
     url = f"/api/records/{row['id']}/confirm"
     assert client.post(url, json=body(row)).status_code == 200
     assert client.post(url, json=body(row)).status_code == 409
@@ -105,7 +104,6 @@ def test_a_further_source_region_can_be_removed_again(client):
         )
     assert client.request("DELETE", url + "/0", json=WHO).status_code == 200
     assert [a["box"][0] for a in anchors(client, row)] == [0.3]
-    # Nothing at that position, and the record's own region is not an anchor.
     assert client.request("DELETE", url + "/1", json=WHO).status_code == 404
     assert (
         client.request("DELETE", "/api/records/999999/anchors/0", json=WHO).status_code

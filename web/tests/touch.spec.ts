@@ -1,11 +1,9 @@
 import { test, expect } from "@playwright/test";
 
-// Runs on WebKit with phone and tablet profiles: touch input, mobile viewport and device pixel ratio.
 test("review a change and sign a confirmation by touch", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  // Earlier runs may have signed the flagged reading. Start from the untouched example.
   await page.getByRole("button", { name: "Import", exact: true }).tap();
   await page.getByRole("button", { name: "Load fresh example" }).tap();
   const changes = page.getByRole("tab", { name: /^Changes/ });
@@ -35,7 +33,6 @@ test("review a change and sign a confirmation by touch", async ({ page }) => {
   await page.getByRole("button", { name: "Zoom in", exact: true }).tap();
   await expect(page.locator(".zoomv")).toHaveText("125%");
 
-  // One finger drags the sheet.
   const box = page.locator(".vp .pin").first();
   await box.scrollIntoViewIfNeeded();
   const at = (await box.boundingBox())!;
@@ -68,7 +65,6 @@ test("review a change and sign a confirmation by touch", async ({ page }) => {
     .poll(async () => Math.round((await box.boundingBox())!.x - at.x))
     .toBe(40);
 
-  // Every control a finger must hit is at least 24 px in both directions.
   const small = await page
     .locator(
       "header button, header select, .tab, .acts button, .tools button, .hints button, .act button",
@@ -90,7 +86,6 @@ test("review a change and sign a confirmation by touch", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("required");
   const reviewer = page.getByLabel("Reviewer", { exact: true });
   await reviewer.fill("R. Mehta");
-  // Text below 16 px makes iOS zoom the page when a field takes focus.
   expect(
     await reviewer.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)),
   ).toBeGreaterThanOrEqual(16);

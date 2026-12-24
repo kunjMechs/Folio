@@ -28,7 +28,6 @@ def test_interrupted_scan_reuses_finished_regions(client, monkeypatch):
     resumed = len(calls)
     calls.clear()
     again = extract.extract(scan, 0)
-    # Two regions were committed before the stop and are not sent to OCR again.
     assert resumed >= 1 and calls == []
     assert again == rows and len([r for r in rows if r["kind"] == "bom"]) == 4
     monkeypatch.delenv("FOLIO_OCR_CACHE")

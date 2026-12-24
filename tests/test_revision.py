@@ -18,7 +18,6 @@ def both(client):
 def test_reordered_sheets_pair_by_sheet_number_and_summarize(client):
     a, b = both(client)
     result = client.get(f"/api/revisions/{a}/{b}/changes").json()
-    # B lists its sheets in the other order. Pairing follows the printed sheet number.
     assert [(p["a"], p["b"], p["basis"]) for p in result["pairs"]] == [
         (1, 4, "sheet number"),
         (2, 3, "sheet number"),
@@ -46,7 +45,6 @@ def test_reviewer_confirmation_overrides_and_is_remembered(client):
         (1, 3, "confirmed"),
         (2, 4, "position"),
     ]
-    # The confirmed mismatch compares. The leftover pair still needs a decision.
     assert [p["status"] for p in pairs] == ["compared", "confirm"]
     assert client.get("/api/compare/1/3").status_code == 200
     assert client.put("/api/pairings", json={"a": 1, "b": 2}).status_code == 422
@@ -62,7 +60,6 @@ def test_unfinished_and_extra_sheets_keep_the_summary_incomplete(client):
     a, b = [r["id"] for r in client.get("/api/projects/test").json()["revisions"]]
     result = client.get(f"/api/revisions/{a}/{b}/changes").json()
     assert not result["complete"]
-    # Sheet 4 is still queued, so its pair waits while the other is already compared.
     assert [p["status"] for p in result["pairs"]] == ["processing", "compared"]
     worker.step()
     client.post(
@@ -87,8 +84,8 @@ def test_parts_row_moved_to_another_sheet_is_one_change(client):
         "fields": {"item": "9", "name": "Shim", "qty": "2", "material": "Brass"},
     }
     with store.db() as d:
-        store.add(d, 1, row)  # sheet 01 of A
-        store.add(d, 3, row)  # sheet 02 of B
+        store.add(d, 1, row)
+        store.add(d, 3, row)
     result = client.get(f"/api/revisions/{a}/{b}/changes").json()
     shim = [
         c
@@ -103,7 +100,6 @@ def test_parts_row_moved_to_another_sheet_is_one_change(client):
 def test_summary_counts_a_repeated_value_once_and_explains_the_tolerance(client):
     a, b = both(client)
     result = client.get(f"/api/revisions/{a}/{b}/changes").json()
-    # Material, revision, date and quantity repeat on both sheets. They are six changes, not eleven.
     assert result["summary"]["Changed"] == 6
     repeats = [c for p in result["pairs"] for c in p["changes"] if c["repeat"]]
     assert len(repeats) == 5

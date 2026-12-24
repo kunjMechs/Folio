@@ -59,6 +59,5 @@ def test_wrapped_cell_joins_its_row_once(tmp_path):
         },
         {"item": "2", "name": "Seal", "qty": "4", "material": "EPDM"},
     ]
-    # The row box grows to cover both lines of evidence.
     assert parts[0]["box"][3] > 337 / 500 - 0.02 > parts[0]["box"][1]
     assert sum("deburr" in r["fields"].get("text", "") for r in rows) == 1

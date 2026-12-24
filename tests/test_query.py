@@ -36,7 +36,6 @@ def test_bom_query_by_assembly_and_text(client):
     screws = client.get("/api/projects/test/bom?q=SCREW").json()
     assert screws and all("screw" in r["name"].lower() for r in screws)
     assert {r["qty"] for r in screws} == {4}
-    # Search text is literal. A wildcard must not match every row.
     assert client.get("/api/projects/test/bom?q=%25").json() == []
 
 
@@ -62,7 +61,6 @@ def test_delete_project_removes_records_jobs_and_files(client):
     process(client)
     with store.db() as d:
         relative = d.execute("select path from files").fetchone()["path"]
-    # Stored paths are relative, so a moved upload directory still resolves.
     assert not Path(relative).is_absolute()
     folder = store.ROOT / Path(relative).parts[0]
     assert folder.is_dir()
@@ -105,7 +103,6 @@ def test_parts_list_continued_on_next_sheet_keeps_its_assembly(client):
             for i in items
         ]
 
-    # The continuation sheet finishes first. Its child must still find the parent later.
     first, second = store.claim(), store.claim()
     assert store.finish(second, rows("5.1", "6.1"))
     assert store.finish(first, rows("5", "6", "6"))
@@ -119,7 +116,6 @@ def test_parts_list_continued_on_next_sheet_keeps_its_assembly(client):
         found["5.1"]["sheet"]
         != client.get("/api/projects/test/bom?q=5").json()[0]["sheet"]
     )
-    # Two candidates for item 6 leave 6.1 unlinked and flagged for review.
     assert found["6.1"]["parent"] is None
 
 
@@ -145,11 +141,9 @@ def test_database_rejects_bad_evidence_and_assembly_loops(client):
         with pytest.raises(psycopg.errors.CheckViolation), store.db() as d:
             d.execute(statement, values)
 
-    # Outside the sheet, inverted, and wrong length.
     for box in ([0.2, 0.2, 1.2, 0.4], [0.5, 0.2, 0.4, 0.4], [0.1, 0.2, 0.3]):
         refused("update records set box=%s where id=%s", (Jsonb(box), part["id"]))
     refused("update records set kind='other' where id=%s", (part["id"],))
-    # A region of another revision cannot be evidence for this record.
     refused(
         "insert into anchors(record,sheet,box) values(%s,%s,%s)",
         (part["id"], other, Jsonb([0.1, 0.1, 0.2, 0.2])),
@@ -161,7 +155,6 @@ def test_database_rejects_bad_evidence_and_assembly_loops(client):
         ).status_code
         == 422
     )
-    # A parent may not hang below its own child.
     refused("update records set parent=%s where id=%s", (part["id"], part["parent"]))
     ok = client.post(
         f"/api/records/{part['id']}/anchors",
@@ -185,7 +178,6 @@ def test_tolerances_are_queryable_with_limits_and_source(client):
     assert bore["file"] == "Fixture-A.pdf" and bore["page"] == 1
     assert store.valid_box(bore["box"])
     kinds = {c["type"] for c in client.get("/api/projects/test/callouts").json()}
-    # The circled item number is a balloon, never a dimension.
     assert {"tolerance", "dimension", "balloon"} <= kinds
     saved = client.patch(
         f"/api/records/{bore['record']}",
@@ -199,7 +191,6 @@ def test_tolerances_are_queryable_with_limits_and_source(client):
     assert saved.status_code == 200
     (bore,) = client.get("/api/projects/test/callouts?q=%2B0.05").json()
     assert (bore["upper"], bore["lower"], bore["edited"]) == (0.05, -0.02, True)
-    # The audit entry keeps the region the reviewer was looking at.
     assert client.get("/api/projects/test").json()["history"][0]["box"] == bore["box"]
 
 

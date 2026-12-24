@@ -24,7 +24,6 @@ def read_signs(gray, x, y, right, bottom, guess):
     labels = cv.connectedComponentsWithStats(ink)[2][1:]
     height, width = ink.shape
     if re.fullmatch(r"[@QOD029Øø]\d+(?:\.\d+)?", guess):
-        # A diameter slash cuts the counter into two enclosed holes.
         expanded = (
             gray[y:bottom, max(0, int(x) - int(height * 0.18)) : right] < 155
         ).astype("uint8")
@@ -38,8 +37,6 @@ def read_signs(gray, x, y, right, bottom, guess):
             big = [(i, j) for i, j, u, v, s in holes if s > w * h * 0.045]
             if len(big) == 2 and (big[0][0] - big[1][0]) * (big[0][1] - big[1][1]) > 0:
                 guess = "Ø" + guess[1:]
-    # Restrict the crossbar test to character-height ink. Extension lines
-    # and adjacent arrowheads sometimes inflate the Tesseract word boundary.
     sizes = [
         h for l, t, w, h, n in labels if h >= height * 0.25 and 0.17 < w / h < 1.25
     ]
@@ -61,8 +58,6 @@ def read_signs(gray, x, y, right, bottom, guess):
                 continue
             if glyph[:, int(0.35 * w) : int(0.65 * w)].mean(0).max() < 0.73:
                 continue
-            # Disambiguate a sign misread as a digit using the actual
-            # number of whole characters on both sides.
             left_count = sum(
                 1
                 for a, b, c, d, e in labels
@@ -79,7 +74,6 @@ def read_signs(gray, x, y, right, bottom, guess):
             if not first or split < 1 or len(middle) <= split or right_count < 2:
                 continue
             if right_count != len(last) + 1:
-                # Ignore a triangular flag beyond the numeric string.
                 if right_count + 1 == len(last) + 1 and any(
                     d > 1.3 * unit and a > l for a, b, c, d, e in labels
                 ):
@@ -87,7 +81,6 @@ def read_signs(gray, x, y, right, bottom, guess):
                 else:
                     continue
             return first + "." + middle[:split] + "±" + middle[-1] + "." + last
-    # Both a central crossbar and a separate lower bar are required.
     match = re.fullmatch(r"(\d+(?:\.\d+)?)?([+£±4])([0-9]\.\d+)", guess)
     if match:
         before, mark, after = match.groups()
@@ -100,7 +93,6 @@ def read_signs(gray, x, y, right, bottom, guess):
         for l, t, w, h, n in labels:
             if abs(l - anchor) > height * 0.58 or w < height * 0.4 or w > height * 1.35:
                 continue
-            # Use the glyph height instead of the full word plus nearby leaders.
             g = ink[:, l : l + w]
             bars = np.where(g.mean(axis=1) > 0.77)[0]
             if len(bars) < 2:
@@ -127,7 +119,6 @@ class Faint(str):
 
 
 NUMERIC_CONFIDENCE = 85
-# How much sharper a straightened scan must be before it is trusted over the scan as given.
 SKEW = 1.1
 
 
@@ -192,8 +183,6 @@ def scan(im, region, psm=6, fine=None):
                 ]
 
             for u, v, m, n, t, low in kept(f"ocr8-{psm}-", tile, run):
-                # Each tile owns the centers up to the midpoint of the overlap.
-                # Reject cut-off fragments on either side of an interior edge.
                 hx, hy = (u + m) / 2, (v + n) / 2
                 if (
                     (x and (hx < 150 or u < 2))
@@ -241,7 +230,6 @@ def lines(ws):
 
 
 LABEL = r"part\s*(?:number|no\.?|#)|p/n|(?:drawing|dwg\.?)\s*(?:number|no\.?)|revision|rev\.?|issue|material|mat'?l\.?|scale|units?|author|drawn(?:\s+by)?|drn|date|sheet"
-# Block labels that name no title field. Like the ones above they are never a value.
 OTHER = (
     r"checked|chk'?d|approved|appr?'?d|(?:checked|approved|designed|issued|released) by"
     r"|designed|finish|surface finish|treatment|heat treatment|title|size|weight|mass"
@@ -255,7 +243,6 @@ word = re.compile(rf"^(?:{LABEL}|{OTHER})\s*[:=]?$", re.IGNORECASE)
 boxed = re.compile(
     rf"^(?:{LABEL}|{OTHER})(?:\s*[:=]|(?:\s+\S+){{1,3}}$)", re.IGNORECASE
 )
-# Headings and view names say nothing a reviewer must check.
 VIEW = re.compile(
     r"^(?:(?:general )?notes?:?|(?:section|detail|view)\b.{0,24}|.{0,16}\bview"
     r"|\[[^\]]*\])$",
@@ -265,7 +252,6 @@ prose = re.compile(
     r"\b(?:shall|must|should|be|is|are|was|were|see|to|the|all|and|not)\b",
     re.IGNORECASE,
 )
-# Without a colon only a value of the label's own kind separates a field from a sentence.
 plain = {
     "part": r"(?=\S*\d)\S+(?: \S+)?",
     "drawing": r"(?=\S*\d)\S+(?: \S+)?",
@@ -325,7 +311,6 @@ CALLOUT = re.compile(
     r"|\b(?:note|deburr|surface finish|tolerance|weld|remove burrs|chamfer)\b"
     r"|\d\s*(?:mm|in)\b|^R?(?:\d{2,}|\d*[.,]\d+)$|\d+\s*[+]\d+\.\d+"
     r"|^\(\s*[RØ⌀]?\d+(?:[.,]\d+)?\s*\)$|^\d+\s*[x×]\s*(?:S?R)?\s*\d|^S?R\d*[.,]?\d+$"
-    # A limit, a one-sided tolerance, a pair of limits, a second unit, inches, a numbered note.
     r"|\d\s*(?:max|min)\.?$|^\S*\d\s+[-−]\d*[.,]\d+$|^[RØ⌀]?\d*[.,]\d+\s*/\s*\d*[.,]\d+$"
     r"|^R?\d*[.,]?\d+\s*\[\s*\d*[.,]?\d+\s*\]$|\d\s*\"$|^\d{1,2}[.)]\s+[A-Za-z]"
     r"|\bR[az]\s*\d|^\+\d*[.,]?\d+\s+[-−]\d"
@@ -337,8 +322,6 @@ CALLOUT = re.compile(
 )
 
 
-# A frame whose characteristic symbol did not survive the font mapping. OCR
-# invents such leading marks, so only native text is trusted to carry one.
 LOST = r"^(?:\?|[^\x00-\x7f])\s*[Ø⌀]?\d*[.,]?\d+(?:\s+[A-Z])*$"
 
 
@@ -388,10 +371,8 @@ def classify(text):
         rf"{size}?±\s*({NUM})(?:\s*°\s*(\d+)\s*['′](?:\s*(\d+)\s*[\"″])?)?", t
     )
     if m:
-        # An angular tolerance in degrees, minutes and seconds.
         v = val(m[4]) + int(m[5] or 0) / 60 + int(m[6] or 0) / 3600
         return done("tolerance", val(m[2]), v, -v, m[3], m[1])
-    # A leading minus needs a space before it, or a date and a range would be limits.
     m = re.search(
         rf"{size}?(\+|(?<!\S)[-−])\s*({NUM})\s*°?\s*(?:/\s*([+−-]?)|([+−-]))\s*({NUM})",
         t,
@@ -404,13 +385,11 @@ def classify(text):
         return done(
             "tolerance", val(m[2]), max(a, b) + 0.0, min(a, b) + 0.0, m[3], m[1]
         )
-    # One limit printed, the other zero. A bare minus needs a decimal, or a range would match.
     m = re.fullmatch(rf"{size}(?:\+\s*({NUM})|(?<=\s)[-−]\s*(\d*[.,]\d+))", t)
     if m:
         return done(
             "tolerance", val(m[2]), val(m[4]) or 0.0, 0.0 - (val(m[5]) or 0), m[3], m[1]
         )
-    # Two limits and no nominal: the lower one stands as nominal, so nominals still compare.
     m = re.fullmatch(rf"{SIGN}?\s*(\d*[.,]\d+)\s*/\s*(\d*[.,]\d+)", t)
     if m:
         low, high = sorted((val(m[2]), val(m[3])))
@@ -428,7 +407,6 @@ def classify(text):
     hole = r"(?:[A-HJKMNPR-Z]{1,2}|[a-hjkmnpr-z]{1,2})(?:1[0-8]|[1-9])"
     m = re.fullmatch(rf"(?:\d+\s*[xX×]\s*)?{size}({hole}(?:\s*/\s*{hole})?)", t)
     if m:
-        # The limits of an ISO fit come from a table, so only its class is kept.
         return done("tolerance", val(m[2]), unit=m[3], symbol=m[1]) | {"fit": m[4]}
     m = re.match(rf"\(?\s*(?:\d+\s*[xX×]\s*)?{size}\)?(?:\s*\[\s*({NUM})?.*\])?", t)
     if m and (m.end() == len(t) or m[1]):
@@ -473,7 +451,6 @@ def stack(ws):
     return ws
 
 
-# What a header cell says its column holds; the cell's first word decides when it says more.
 HEAD = [
     ("qty", r"qty|qnty|quantity|req'?d|no\.? ?(?:req'?d|off)"),
     ("part_number", r"p/n|(?:part|dwg|drawing) ?(?:no|number)"),
@@ -496,7 +473,6 @@ def header(g):
             k = next((k for k, v in HEAD if re.fullmatch(v, n)), None)
             if k and k not in at and i not in at.values():
                 at[k] = i
-    # A part-number column is separate only beside a description; alone it names the part.
     if "name" not in at and "part_number" in at:
         at["name"] = at.pop("part_number")
     ii, nn, mm, pp = (at.get(k) for k in ("item", "name", "material", "part_number"))
@@ -507,7 +483,6 @@ def header(g):
     if None in (ii, nn, mm):
         return None
     if "qty" not in at:
-        # An unnamed quantity column sits before the material of an ordinary table.
         if ii or mm - nn < 3 or mm - 1 in at.values():
             return None
         at["qty"] = mm - 1
@@ -523,7 +498,6 @@ def header(g):
 
 def headless(ls):
     """Columns of a parts list continued from another sheet, which repeats no header."""
-    # shortcut: needs two rows of exactly four cells with one all-digit quantity column; read the previous sheet's header if continued tables with empty or split cells matter.
     rows = [g for g in ls if len(g) == 4 and re.fullmatch(r"\d{1,3}", g[0][4])]
     starts = Counter(tuple(round(w[0], 2) for w in g) for g in rows).most_common(1)
     rows = [g for g in rows if tuple(round(w[0], 2) for w in g) == starts[0][0]]
@@ -560,7 +534,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                 "box": [min(1, max(0, x)) for x in bounds(g)],
                 "fields": f,
                 "method": method,
-                # English Tesseract data guesses at Ø, ± and °, so a symbol it reports is never certain.
                 "flag": bool(
                     flag
                     or method == "OCR"
@@ -572,7 +545,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
             rows[-1]["detail"] = classify(f["text"])
 
     def circled(w):
-        # An item balloon is a bare number, or one with a letter suffix, filling a small drawn circle.
         x, y = (w[0] + w[2]) / 2, (w[1] + w[3]) / 2
         return re.fullmatch(r"\d{1,3}[A-Z]?", w[4]) and any(
             l <= x <= r and t <= y <= b and b - t < 4 * (w[3] - w[1])
@@ -593,18 +565,14 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
     ls = lines(stack(ws))
     for i, g in enumerate(ls):
         head = header(g)
-        # A parts list that grows upward from the title block prints its header last.
-        # shortcut: a wrapped cell among those rows ends the walk upward.
         if head and not (i + 1 < len(ls) and item(ls[i + 1], head[0])):
             j = i
             while j and item(ls[j - 1], head[0]):
                 j -= 1
             ls.insert(j, ls.pop(i))
-    # Every parts list being read: its columns, x extent, number on the sheet and open row.
     tabs, count = [], 0
     if not any(header(g) for g in ls):
         held = inherit and inherit()
-        # A continuation sheet repeats no header; its rows keep the columns of the sheet before.
         if held and 2 <= sum(
             bool(item(g, held[0])) and any(abs(w[0] - held[0][1][0]) < 0.02 for w in g)
             for g in ls
@@ -620,7 +588,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
         while head := header(rest):
             cols, colmax, end, start = head
             last = rest[end - 1]
-            # The ruled frame bounds the last column; text beyond it is not a cell.
             fence = min(
                 (
                     x
@@ -637,13 +604,11 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                     "hi": min(colmax, fence),
                     "n": count,
                     "wrapped": None,
-                    # Without a frame, a cell may run on from the header's last word but not start far beyond it.
                     "last": last[2] if min(colmax, fence) == 1 else None,
                 }
             )
             g = [w for w in g if w not in rest[start:end]]
             rest = rest[end:]
-        # A new header ends the tables it stands under, not the ones beside it.
         tabs = [
             t
             for t in tabs
@@ -666,7 +631,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                     cells[kind(cols, w)].append(w)
                 fields = {k: text(v) for k, v in cells.items() if k in BOM}
                 extra = {k: text(v) for k, v in cells.items() if k not in BOM}
-                # A unit printed with the quantity is kept beside the number the store can count.
                 unit = re.fullmatch(
                     r"(\d+(?:\.\d+)?)\s*([A-Za-z]{1,5}\.?)", fields["qty"]
                 )
@@ -688,7 +652,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                 < 0.7 * max(w[3] - w[1] for w in part)
                 and not title.match(text(part))
             ):
-                # A cell wrapped onto the next line has no item number and sits tight under its row.
                 held = tab["held"]
                 for w in part:
                     k = kind(cols, w)
@@ -726,7 +689,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
             if i in used:
                 continue
             t = text(block).strip(" |,")
-            # A label on its own is never split into a shorter label and a value.
             named = label.match(t)
             other = not named and word.match(t)
             m = None if named or other else title.match(t)
@@ -737,15 +699,12 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                 return (
                     abs(l - p[1]) < 0.03
                     and 0.5 * (p[3] - p[2]) < top - p[2]
-                    # Measured from the label's foot: a scan boxes "mm" at its x-height.
                     and top - p[3] < 2.5 * max(p[3] - p[2], bottom - top)
                 )
 
-            # A label alone in its cell names the value printed directly beneath it.
             above = next(
                 (p for p in pending if p[0] and over(p) and field(p[0], t, True)), None
             )
-            # Or the value in the next cell on its line, unless that cell is the next label.
             beside = (
                 text(blocks[i + 1]).strip(" |,")
                 if (named or other)
@@ -754,7 +713,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                 else ""
             )
             beside = "" if word.match(beside) or boxed.match(beside) else beside
-            # Text right of a label on its line is that title block's, whatever it says.
             near = lead is not None and l - lead < 0.3
             if named or other or m or boxed.match(t):
                 lead = l
@@ -769,12 +727,10 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                 emit("title", blocks[i + 1], {field(named[1], beside, True): beside})
                 said.append((rows[-1], t + " " + beside))
             elif named or other:
-                # A label directly beneath another ends the upper one's claim on later lines.
                 pending = [p for p in pending if abs(l - p[1]) >= 0.03]
                 if other and beside:
                     used.add(i + 1)
                 else:
-                    # A label that names no title field still owns the cell beneath it.
                     pending.append((named[1] if named else "", l, top, bottom))
             elif above:
                 pending.remove(above)
@@ -784,7 +740,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                 CALLOUT.search(t)
                 or re.search(THREAD, t)
                 or (method == "Vector" and re.search(LOST, t))
-                # A sentence that merely starts with a title word is a manufacturing note.
                 or (m and len(t.split()) >= 3)
                 or (len(block) == 1 and block[0] in dims)
             ):
@@ -793,14 +748,12 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                     block,
                     {"text": t},
                     (method == "Vector" and uncertain(t))
-                    # A number Tesseract was unsure of is not a value to compare silently.
                     or isinstance(text(block), Faint),
                 )
             elif method == "OCR" and (
                 re.fullmatch(r"[Ø⌀]?\d*[.,]\d+(?:\s+[A-Z]){1,3}", t)
                 or (uncertain(t) and re.search(r"\d[.,]\d+\s*[A-Z]{1,3}$", t))
             ):
-                # A tolerance followed by datum letters is a control frame whose symbol OCR lost.
                 emit("callout", block, {"text": t}, True)
                 rows[-1]["detail"] = classify("") | {
                     "type": "gdt",
@@ -816,7 +769,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                     and not (near or m or VIEW.match(t) or boxed.match(t))
                 ):
                     loose.append(block)
-    # A title word repeated beside a view is a note there; the title block holds the other fields.
     keys = Counter(k for r, _ in said for k in r["fields"])
     alone = [r["box"] for r, _ in said if keys[next(iter(r["fields"]))] == 1]
     x, y = (
@@ -831,7 +783,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
         )
         for r, t in same[1:]:
             r.update(kind="callout", fields={"text": t}, detail=classify(t))
-    # Two limits printed one above the other with no nominal are one dimension.
     bare = [
         r
         for r in rows
@@ -854,7 +805,6 @@ def parse(ws, method, rings=(), dims=(), inherit=None, rules=None):
                 detail=classify(t),
             )
             rows.remove(low)
-    # Text that fits no pattern is kept for a reviewer rather than dropped.
     for block in loose:
         emit("callout", block, {"text": text(block).strip(" |,")}, True)
         if covered(rows[-1], rows):
@@ -889,7 +839,6 @@ def outline_records(image, native, render_again):
         run = lambda: ocr(np.rot90(a, angle), 11)
         return store.cached(key, run) if os.getenv("FOLIO_OCR_CACHE") == "1" else run()
 
-    # A separate dark-ink pass suppresses pale leaders and construction lines.
     horizontal = []
     for angle in [0, 3]:
         for x, y, r, b, t in read(angle):
@@ -925,7 +874,6 @@ def outline_records(image, native, render_again):
                 )
         if len(additional) > len(rows):
             rows = additional
-    # Read detached labels and their nearest right-hand value in the border.
     for l, t, r, b, label in horizontal:
         label = label.upper().strip(".: ")
         candidates = sorted(
@@ -1081,7 +1029,6 @@ def numeric_cells(im, xs, ys, qty, rows):
     if not any(not r[0].isdigit() or not r[qty].isdigit() for r in rows):
         return
     gray = np.asarray(im.convert("L"))
-    # Copy unscaled interiors to a sparse strip, preserving the row index.
     stride = int(np.median(np.diff(ys))) + 20
     if max(np.diff(ys)) > stride or max(xs[j + 1] - xs[j] for j in (0, qty)) > 220:
         return
@@ -1127,8 +1074,6 @@ def numeric_cells(im, xs, ys, qty, rows):
                 seen[i].add(parts[11])
             else:
                 votes[i][parts[11]] += 1
-    # Require a matching, independent crop for a conflicting duplicate or
-    # a seemingly valid unique number. Preserve dotted and padded codes.
     items = [r[0] for r in rows]
     probes = 0
     confirmed = {}
@@ -1203,7 +1148,6 @@ def grid(im, area, words):
         iy = int(np.searchsorted(ys, ((t + v) / 2 - top) * height / (bottom - top))) - 1
         if 0 <= ix < len(xs) - 1 and 0 <= iy < len(table):
             table[iy][ix].append(token)
-    # A cell that wraps reads line by line, and stays in the row that rules it.
     matrix = [
         [str(text([w for line in lines(cell) for w in line])).strip() for cell in row]
         for row in table
@@ -1226,7 +1170,6 @@ def grid(im, area, words):
             return []
         quantity = 5 - material
     else:
-        # Wider tables name their columns; the vector first rules decide which is which.
         head = header(
             [(x, 0, x, 0, s) for x, s in zip(xs, matrix[first], strict=False)]
         )
@@ -1243,7 +1186,6 @@ def grid(im, area, words):
     try:
         numeric_cells(im, xs, ys[first + 1 :], quantity, matrix[first + 1 :])
     except (subprocess.SubprocessError, OSError):
-        # A secondary pass may fail without invalidating the primary table.
         pass
     out = []
     for i in range(first + 1, len(matrix)):
@@ -1253,7 +1195,6 @@ def grid(im, area, words):
         fields = {
             "item": row[0],
             "name": row[name],
-            # Steel grades open with S; a dollar sign in a material cell is that letter misread.
             "material": re.sub(r"^\$(?=\d{3}\b)", "S", row[material]),
             "qty": row[quantity],
         }
@@ -1376,7 +1317,6 @@ def frames(im, area, words):
     return out, words
 
 
-# tests/test_symbols.py pins four callouts on samples/Scan-A.png, whose balloon this finds.
 RASTER_BALLOONS = True
 
 
@@ -1411,8 +1351,6 @@ def balloons(im, area):
             key=cv.contourArea,
         )
         full = cv.contourArea(edge)
-        # A hole crossed by centre lines splits into quarters, which are not round;
-        # an empty circle holds no ink.
         if (
             4 * np.pi * full < 0.85 * cv.arcLength(edge, True) ** 2
             or not 0.004 < 1 - n / full < 0.45
@@ -1434,7 +1372,6 @@ def balloons(im, area):
             )
         except (subprocess.SubprocessError, OSError):
             continue
-        # A section letter in a circle is not an item number.
         if re.fullmatch(r"\d{1,3}", digits) and not re.search(
             r"[A-HJ-NP-RT-Za-km-z]", plain
         ):
@@ -1493,11 +1430,9 @@ def reread(im, area, words):
                 *spot(
                     area, a.shape[1::-1], (x + u / 2, y + v / 2, x + m / 2, y + n / 2)
                 ),
-                # A second reading is a repair, so the row it lands in is flagged.
                 Doubt(t),
             )
             for u, v, m, n, t in found
-            # The margin of the crop catches the edge of the word before.
             if x + (u + m) / 4 > (w[0] - area[0]) / sx
         ]
     return out
@@ -1511,7 +1446,6 @@ def skew(im):
     h, w = ink.shape
 
     def sharp(angle):
-        # Level rows and columns of ink pile up into narrow peaks.
         turned = cv.warpAffine(
             ink, cv.getRotationMatrix2D((w / 2, h / 2), angle, 1), (w, h)
         )
@@ -1527,7 +1461,6 @@ def read_raster(im, area, fine=None, level=False):
         0 if level or fine or area != (0, 0, 1, 1) or min(im.size) < 250 else skew(im)
     )
     if angle:
-        # A skewed scan is read straightened; each box goes back to the pixels it came from.
         flat = im.rotate(angle, expand=True, fillcolor="white", resample=0)
         c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
         rows = read_raster(flat, area, level=True)
@@ -1583,13 +1516,10 @@ def read_raster(im, area, fine=None, level=False):
             l, t, r, b = 1 - b, l, 1 - t, r
         return [l, t, r, b]
 
-    # Resolve the page orientation first. Some dimensions use a different
-    # baseline from the title block even on a perfectly upright print.
     angle = 0
     if quality(best) < 4:
         for turns in (1, 3, 2):
             rotated = im.rotate(turns * 90, expand=True)
-            # A turned sheet keeps its ruled parts lists: each is read cell by cell as upright.
             candidates, words = tables(rotated, area, scan(rotated, area))
             candidates += parse(words, "OCR")
             if quality(candidates) > quality(best):
@@ -1602,7 +1532,6 @@ def read_raster(im, area, fine=None, level=False):
     if quality(best) >= 4:
         turns = (angle - 1) % 4
         sideways = im.rotate(turns * 90, expand=True)
-        # Words of one sideways callout are joined, so a tolerance keeps its nominal and sign.
         for row in parse(scan(sideways, area, psm=11), "OCR"):
             l, t, r, b = row["box"]
             word = row["fields"].get("text", "")
@@ -1619,7 +1548,6 @@ def read_raster(im, area, fine=None, level=False):
                 for v in (row["box"] for row in best)
             ):
                 continue
-            # An upright pass may have caught one fragment of the same sideways text.
             best[:] = [
                 v
                 for v in best
@@ -1677,7 +1605,6 @@ def turn(box, count):
 
 def native(p):
     """Selectable words in the original table axes, the turn that rights them, and the righted words."""
-    # Group native spans before page rotation, in the original table axes.
     uw, uh = p.cropbox.width, p.cropbox.height
     ws = []
     directions = Counter()
@@ -1693,7 +1620,6 @@ def native(p):
                     ] += len(span["text"])
                     x, y, r, b = span["bbox"]
                     ws.append((x / uw, y / uh, r / uw, b / uh, span["text"].strip()))
-    # CAD producers sometimes rotate the text itself and compensate with /Rotate.
     orientation = directions.most_common(1)[0][0] if directions else 0
     return ws, orientation, [(*turn(w[:4], orientation), w[4]) for w in ws]
 
@@ -1719,7 +1645,6 @@ def measured(p, ws):
                 if item[0] == "re"
                 else []
             ):
-                # (axis, position across, start, end); axis 0 runs along x.
                 if abs(a.y - b.y) < 0.5:
                     flat.append((0, a.y, *sorted((a.x, b.x))))
                 elif abs(a.x - b.x) < 0.5:
@@ -1747,7 +1672,6 @@ def measured(p, ws):
                 )
                 for e in (lo, hi)
             )
-            # A cell of a table or of the sheet border has a ruling on both sides of its text.
             celled = any(
                 k == axis
                 and u < along < v
@@ -1821,7 +1745,6 @@ def read(path, page):
         out = [
             r
             for r in out
-            # A line a title was read from is not also a note to review.
             if not (
                 r["kind"] == "callout"
                 and r["flag"]
@@ -1839,7 +1762,6 @@ def read(path, page):
                 [(*norm((x * uw, y * uh, r * uw, b * uh)), v) for x, y, r, b, v in ws],
                 lambda: drawing.render(path, page, 3000),
             )
-            # Sparse CAD exports can still contain native title fields.
             for row in extra:
                 if not any(
                     row["fields"] == prev["fields"]
@@ -1861,8 +1783,6 @@ def read(path, page):
             im = drawing.render(path, page, min(5500, max(3100, px)), area)
             fine = None
             if px > 5500:
-                # Above A3 the capped image is under 300 dpi, so OCR renders each
-                # tile at full scale instead and holds one of them at a time.
                 W, H = round((r - l) * px), round((b - t) * px * h / w)
 
                 def crop(x0, y0, x1, y1, l=l, t=t, sx=(r - l) / W, sy=(b - t) / H):

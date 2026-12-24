@@ -10,7 +10,6 @@ Image.MAX_IMAGE_PIXELS = 100000000
 from functools import wraps
 from threading import RLock
 
-# PyMuPDF must not be called concurrently from request threads.
 _lock = RLock()
 
 
@@ -63,7 +62,7 @@ def split(path):
                 im.convert("RGB").save(out[-1])
             return out
     except (OSError, SyntaxError):
-        return [path]  # inspect() reports the unreadable file
+        return [path]
 
 
 @serialized

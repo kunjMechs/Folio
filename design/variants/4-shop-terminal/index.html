@@ -12,7 +12,6 @@
 @font-face{font-family:"Plex Mono";font-weight:500;src:url(../fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
 
 :root{
-  /* three close cool grays: window, panel, grid */
   --win:#dfe3e8; --panel:#eceef2; --grid:#f8f9fb; --canvas:#c5cad2;
   --line:#a9b0bb; --line-soft:#d2d7de;
   --ink:#14181d; --ink-2:#434c59;
@@ -36,7 +35,6 @@ svg.i{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 
 .app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 
-/* toolbar */
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 8px;background:var(--win);border-bottom:1px solid var(--line)}
 .proj{display:flex;align-items:baseline;gap:8px;margin-right:6px;white-space:nowrap}
 .proj b{font-size:var(--fs-l);font-weight:600}
@@ -59,7 +57,6 @@ svg.i{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 .sheetlab{display:inline-flex;align-items:center;gap:6px;color:var(--ink-2)}
 .sel-sheet{appearance:none;cursor:pointer;color:var(--ink);padding-right:26px;background:var(--grid) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%2314181d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E") no-repeat right 8px center}
 
-/* workstation */
 .main{display:grid;min-height:0;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr) 7px var(--gridh);grid-template-areas:"stage props" "handle handle" "grid grid"}
 .stage{grid-area:stage;position:relative;display:flex;min-width:0;min-height:0;background:var(--canvas)}
 .pane{flex:1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
@@ -72,7 +69,6 @@ svg.i{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 .world{position:absolute;left:0;top:0;width:1200px;height:816px;transform-origin:0 0;--inv:1}
 .world.glide{transition:transform 180ms cubic-bezier(.2,.8,.2,1)}
 .sheet{position:absolute;inset:0;background:#fff;isolation:isolate;outline:calc(1px*var(--inv)) solid #5d6673}
-/* shortcut: mask-image with the ink PNGs is blocked on file://, so each print is tinted with a screen blend and the two are multiplied; switch to a-ink/b-ink masks once served over http */
 .ink{position:absolute;inset:0;mix-blend-mode:multiply;isolation:isolate;background:#fff}
 .ink img{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-user-drag:none;pointer-events:none}
 .ink::after{content:"";position:absolute;inset:0;mix-blend-mode:screen}
@@ -82,7 +78,6 @@ svg.i{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 [data-view=a] :is(.ink.b,.s-b),[data-view=b] :is(.ink.a,.s-a),[data-view=overlay] .s-a.dup{display:none}
 .stage:not([data-view=split]) #pane2{display:none}
 
-/* pins: CAD selection rectangles, drawn at constant screen weight */
 .pin{position:absolute;padding:0;background:none;border:calc(1px*var(--inv)) solid var(--sel);cursor:pointer;border-radius:0}
 .pin:hover{background:rgb(11 92 173 / .1)}
 .pin .tag{position:absolute;left:calc(-1px*var(--inv));bottom:100%;transform:scale(var(--inv));transform-origin:0 100%;font:500 11px/14px var(--mono);padding:0 3px;background:#fff;color:var(--sel);border:1px solid var(--sel);border-bottom:0;white-space:nowrap}
@@ -100,13 +95,11 @@ svg.i{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 .notready p{margin:0 0 8px}
 .notready strong{display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:4px}
 
-/* splitter */
 .handle{grid-area:handle;background:var(--win);border:solid var(--line);border-width:1px 0;cursor:row-resize;display:flex;align-items:center;justify-content:center;touch-action:none}
 .handle::before{content:"";width:32px;height:1px;background:var(--ink-2);box-shadow:0 2px 0 var(--ink-2)}
 .handle:hover,.handle.drag{background:#cbd2db}
 .handle:focus-visible{outline-offset:-2px}
 
-/* data grid */
 .gridpane{grid-area:grid;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel)}
 .tabs{display:flex;align-items:flex-end;gap:2px;padding:4px 8px 0;border-bottom:1px solid var(--line);flex:none}
 .tab{height:25px;padding:0 10px;border:1px solid transparent;border-bottom:0;border-radius:2px 2px 0 0;background:none;cursor:pointer;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;margin-bottom:-1px;transition:background-color 150ms}
@@ -145,7 +138,6 @@ tr.row.sel .muted{color:#d6e6f7}
 .tw[aria-expanded=false] svg{transform:rotate(-90deg)}
 .empty{padding:14px 10px;color:var(--ink-2)}
 
-/* properties */
 .props{grid-area:props;border-left:1px solid var(--line);background:var(--panel);overflow:auto;min-height:0}
 .ph{height:22px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;background:var(--win);border-bottom:1px solid var(--line);font-weight:600;position:sticky;top:0;z-index:1}
 .ph span{font-weight:400;color:var(--ink-2)}
@@ -163,7 +155,6 @@ figcaption{border-top:1px solid var(--line-soft);background:var(--grid);padding:
 figcaption b{color:var(--ink);font-weight:600}
 figcaption .mono{display:block;color:var(--ink)}
 .corr{padding:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-/* closed state stays reachable under long evidence */
 div.corr{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);margin-top:-1px}
 form.corr{display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 8px}
 form.corr label{color:var(--ink-2)}
@@ -176,7 +167,6 @@ form.corr [aria-invalid=true]{border-color:var(--red)}
 .acts{grid-column:2;display:flex;gap:6px}
 .note{margin:0;padding:8px;color:var(--ink-2)}
 
-/* status bar */
 .status{display:flex;align-items:stretch;min-height:22px;background:var(--win);border-top:1px solid var(--line);font-size:var(--fs-s);color:var(--ink-2);white-space:nowrap;overflow:hidden}
 .status>*{display:flex;align-items:center;gap:5px;padding:0 8px;border-right:1px solid var(--line)}
 .status .warn{background:var(--amber-bg);color:var(--amber);font-weight:500}
@@ -285,7 +275,6 @@ const ICON = {
 const STATUS = {confirmed: 'Confirmed', review: 'Needs review', corrected: 'Corrected'};
 const GEO = {1: 'Hole, left of bore', 2: 'Locating hole, right of bore', 3: 'Hole, above bore', 4: 'Hole, below bore'};
 
-// grid model derived from the change list
 const rows = F.changes.map(c => {
   const g = c.group === 'geometry', moved = c.type === 'Moved';
   const bom = c.kind === 'bom' && F.bomA.find(r => r.box[1] === c.a[1]);
@@ -302,7 +291,6 @@ const rows = F.changes.map(c => {
 const row = n => rows.find(r => r.n === n);
 const st = { sel: null, view: 'split', tab: 'changes', form: false, bomOpen: true, x: 0, y: 0, k: 1, fitK: 1, atFit: true };
 
-/* ---------- drawing ---------- */
 const worlds = $$('.world'), vp1 = $('#vp1'), stage = $('#stage');
 worlds.forEach(w => {
   w.innerHTML = '<div class="sheet"><div class="ink a"><img src="../assets/a.png" alt="Revision A, plan sheet"></div><div class="ink b"><img src="../assets/b.png" alt="Revision B, plan sheet"></div></div>' +
@@ -331,7 +319,7 @@ function zoomAt(f, px, py, glide) {
 }
 function zoomBtn(f) { const r = vp1.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2, true); }
 const selBox = r => st.view === 'a' ? r.boxA : st.view === 'b' ? r.boxB : r.boxA || r.boxB;
-function reveal(n, zoom) {           // bring the region into view; zoom in when asked
+function reveal(n, zoom) {
   const b = selBox(row(n)); if (!b) return;
   const r = vp1.getBoundingClientRect(), cx = (b[0] + b[2]) / 2 * W, cy = (b[1] + b[3]) / 2 * H;
   if (zoom) { st.k = Math.max(st.k, st.fitK * 2.5); st.atFit = false; }
@@ -368,7 +356,6 @@ function setView(v) {
   requestAnimationFrame(() => { if (st.atFit) fit(); });
 }
 
-/* ---------- grid ---------- */
 const TABS = [['changes', 'Changes', () => rows.length], ['bom', 'BOM', () => F.bomB.length], ['fields', 'Fields', () => F.titleB.length + F.calloutsB.length], ['history', 'History', () => F.history.length]];
 function renderTabs() {
   $('#tabs').innerHTML = TABS.map(([id, label, n]) => `<button class="tab" role="tab" data-t="${id}" aria-selected="${st.tab === id}">${label} <span class="mono">${n()}</span></button>`).join('');
@@ -412,7 +399,7 @@ function renderGrid() {
   }
   const gw = $('#gridwrap'); gw.innerHTML = h;
   const s = gw.querySelector('tr.sel');
-  if (s && gw.scrollHeight > gw.clientHeight) {   // keep the selected row inside the grid viewport only
+  if (s && gw.scrollHeight > gw.clientHeight) {
     const top = s.offsetTop - 24, bot = s.offsetTop + s.offsetHeight;
     if (top < gw.scrollTop) gw.scrollTop = top; else if (bot > gw.scrollTop + gw.clientHeight) gw.scrollTop = bot - gw.clientHeight;
   }
@@ -424,7 +411,6 @@ $('#gridwrap').addEventListener('click', e => {
 });
 $('#gridwrap').addEventListener('dblclick', e => { if (e.target.closest('tr[data-n]')) evidence(); });
 
-/* ---------- properties ---------- */
 function renderProps() {
   const p = $('#props'), r = st.sel && row(st.sel);
   if (!r) {
@@ -472,7 +458,6 @@ function openForm() { if (!st.sel || row(st.sel).g) return; st.form = true; rend
 function closeForm() { if (!st.form) return; st.form = false; renderProps(); const b = $('#bCorr'); if (b) b.focus(); }
 function evidence() { if (!st.sel) return; reveal(st.sel, true); const ev = $('#ev'); ev.scrollIntoView({ block: 'nearest' }); ev.focus({ preventScroll: true }); }
 
-/* ---------- selection, status, keys ---------- */
 function msg(t) { $('#sMsg').textContent = t; }
 function render() {
   renderTabs(); renderGrid(); renderProps();
@@ -519,13 +504,11 @@ document.addEventListener('keydown', e => {
   else if (KEYS[e.code]) { e.preventDefault(); KEYS[e.code](); }
 });
 
-/* ---------- boot: #select=5&view=split ---------- */
 const hash = new URLSearchParams(location.hash.slice(1));
 setView(['overlay', 'split', 'a', 'b'].includes(hash.get('view')) ? hash.get('view') : 'split');
 fit(); render();
 if (row(+hash.get('select'))) select(+hash.get('select'));
 
-/* ---------- #test: scripted interaction run, results in <pre id="test-out"> ---------- */
 if (hash.has('test')) addEventListener('load', () => setTimeout(() => {
   const out = {}, r = vp1.getBoundingClientRect(), key = (k, code) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: code || k, bubbles: true, cancelable: true }));
   const px = Math.round(r.left + r.width * .3), py = Math.round(r.top + r.height * .4), wx = (px - r.left - st.x) / st.k, k0 = st.k;

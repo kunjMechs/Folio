@@ -80,7 +80,6 @@ def changes(labels=None):
     for name, files in labels["pairs"].items():
         start = time.monotonic()
         project, result, sourced = run(files)
-        # The plan sheet carries every seeded change.
         plan = next(p for p in result["pairs"] if p.get("regions"))
         found = list(plan["regions"])
         hit = 0
@@ -141,7 +140,6 @@ def changes(labels=None):
     if false:
         problems["control"] = control["pairs"]
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-    # macOS reports bytes, Linux kilobytes.
     print(
         f"peak extraction memory {peak / (2**20 if sys.platform == 'darwin' else 2**10):.0f} MB"
     )
