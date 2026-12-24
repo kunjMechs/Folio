@@ -6,7 +6,7 @@ import pymupdf as fitz
 import pytest
 from PIL import Image
 
-from app import worker
+from app import drawing, worker
 
 
 def page(text=("Part number: 00417-A", "Rev: C", "Ø12 ±0.10")):
@@ -95,3 +95,12 @@ def test_multi_page_tiff_becomes_one_sheet_per_frame(client, tmp_path):
     ]
     assert all(s["state"] == "done" for s in sheets)
     assert any(r["kind"] == "bom" for r in sheets[0]["records"])
+
+
+def test_a0_scan_at_300_dpi_fits_and_larger_is_refused(tmp_path):
+    a0, big = tmp_path / "a0.png", tmp_path / "big.png"
+    Image.new("1", (14043, 9933), 1).save(a0)
+    Image.new("1", (15100, 10000), 1).save(big)
+    assert drawing.inspect(a0) == [(14043, 9933)]
+    with pytest.raises(ValueError, match="150 megapixels"):
+        drawing.inspect(big)

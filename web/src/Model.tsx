@@ -1,31 +1,48 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-export default function Model() {
+type Sheet = { id: number; label: string };
+export default function Model({ sheets }: { sheets: Sheet[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const reset = useRef(() => {});
   const [available, setAvailable] = useState(false);
   const [status, set] = useState("Choose a .step or .stp file up to 25 MB."),
-    [mesh, update] = useState<any>();
-  async function read(file: File) {
+    [mesh, update] = useState<any>(),
+    [open, setOpen] = useState(0);
+  const turn = useRef(0);
+  function preview(file: File) {
     const body = new FormData();
     body.append("file", file);
+    setOpen(0);
+    read(fetch("/api/model", { method: "POST", body }));
+  }
+  function stored(id: number) {
+    setOpen(id);
+    read(fetch("/api/sheets/" + id + "/model"));
+  }
+  useEffect(() => {
+    if (sheets[0]) stored(sheets[0].id);
+  }, []);
+  async function read(reply: Promise<Response>) {
+    const mine = ++turn.current;
     set("Reading model…");
     update(null);
     setAvailable(false);
     try {
-      const res = await fetch("/api/model", { method: "POST", body }),
+      const res = await reply,
         data = await res.json();
+      if (mine !== turn.current) return;
       if (!res.ok) throw Error(data.detail);
       update(data);
       set(
         data.bounds.map((v: number) => +v.toFixed(3)).join(" × ") +
           " mm · " +
           data.solids +
-          (data.solids === 1 ? " solid" : " solids"),
+          (data.solids === 1 ? " solid" : " solids") +
+          (data.volume ? " · " + Math.round(data.volume) + " mm³" : ""),
       );
     } catch (e: any) {
-      set(e.message);
+      if (mine === turn.current) set(e.message);
     }
   }
   useEffect(() => {
@@ -105,9 +122,25 @@ export default function Model() {
   }, [mesh]);
   return (
     <>
+      {sheets.length > 0 && (
+        <div className="seg" role="group" aria-label="Stored models">
+          {sheets.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="btn"
+              aria-pressed={open === s.id}
+              onClick={() => stored(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
       <p>
-        Preview geometry locally with FreeCAD. The model is discarded after
-        processing.
+        {sheets.length > 0
+          ? "Or preview another STEP file. A preview is not saved."
+          : "Preview a STEP file here without saving it. Use Import to store, extract and compare models."}
       </p>
       <label>
         STEP file
@@ -115,7 +148,7 @@ export default function Model() {
           type="file"
           disabled={status === "Reading model…"}
           accept=".stp,.step"
-          onChange={(e) => e.target.files?.[0] && read(e.target.files[0])}
+          onChange={(e) => e.target.files?.[0] && preview(e.target.files[0])}
         />
       </label>
       <p role="status" className="measure">

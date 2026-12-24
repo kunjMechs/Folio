@@ -3,7 +3,6 @@ import hashlib
 import io
 import itertools
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -48,6 +47,10 @@ def require(v, msg="Not found", status=404):
     return v
 
 
+CAD = (".dxf", ".step", ".stp")
+FORMATS = (".pdf", ".svg", ".png", ".jpeg", ".jpg", ".tif", ".tiff", *CAD)
+
+
 def prepare(folder, inputs):
     folder.mkdir()
     total = 0
@@ -55,8 +58,8 @@ def prepare(folder, inputs):
     for n, (name, f) in enumerate(inputs):
         suffix = Path(name).suffix.lower()
         require(
-            suffix in [".pdf", ".svg", ".png", ".jpeg", ".jpg", ".tif", ".tiff"],
-            "Use PDF, SVG, PNG, JPEG or TIFF. Export DWG, DXF or STEP drawings to PDF first.",
+            suffix in FORMATS,
+            "Use PDF, SVG, DXF, PNG, JPEG, TIFF or STEP. Save DWG drawings as DXF first.",
             422,
         )
         path = folder / (str(n) + suffix)
@@ -71,6 +74,8 @@ def prepare(folder, inputs):
         require(size, "Empty file. Choose a drawing that has content.", 422)
         if suffix == ".svg":
             path = drawing.svg_to_pdf(path)
+        elif suffix in CAD:
+            path = drawing.cad_to_pdf(path, Path(name).name)
         parts = drawing.split(path)
         for k, part in enumerate(parts):
             label = Path(name).name + (f" · frame {k + 1}" if len(parts) > 1 else "")
@@ -230,13 +235,20 @@ def project_data(project: str):
             )
         ]
         rows = d.execute(
-            """select s.id,s.revision,s.page,s.w,s.h,f.digest,f.name as source_name,
+            """select s.id,s.revision,s.page,s.w,s.h,f.digest,f.path,f.name as source_name,
             j.state,j.error,j.attempt,greatest(0,j.retry_at-extract(epoch from now())) as retry_in
             from sheets s join files f on f.id=s.file join jobs j on s.id=j.sheet
             join revisions r on s.revision=r.id where r.project=%s order by s.id""",
             (project,),
         )
-        sheets = [dict(r) | {"records": store.records(d, r["id"])} for r in rows]
+        sheets = [
+            {k: v for k, v in r.items() if k != "path"}
+            | {
+                "model": (store.ROOT / r["path"]).with_suffix(".json").is_file(),
+                "records": store.records(d, r["id"]),
+            }
+            for r in rows
+        ]
         logs = [
             dict(r)
             for r in d.execute(
@@ -954,48 +966,26 @@ def check_table(sid: int):
 
 @app.post("/api/model")
 def model(file: UploadFile):
-    root = Path(
-        os.getenv("FREECAD_RESOURCES", "/Applications/FreeCAD.app/Contents/Resources")
-    )
-    require(
-        (root / "bin/python").is_file(),
-        "Optional STEP inspection requires FreeCAD. Check FREECAD_RESOURCES.",
-        503,
-    )
     with tempfile.TemporaryDirectory() as t:
         source = Path(t) / "model.step"
-        out = Path(t) / "result.json"
-        raw = file.file.read(25000001)
-        require(
-            len(raw) <= 25000000 and raw.lstrip().startswith(b"ISO-10303-21"),
-            "Use a STEP file up to 25 MB.",
-            422,
-        )
+        raw = file.file.read(drawing.MODEL_BYTES + 1)
+        require(raw, "Empty file. Choose a STEP model.", 422)
         source.write_bytes(raw)
         try:
-            subprocess.run(
-                [
-                    str(root / "bin/python"),
-                    str(Path("tools/cad.py").resolve()),
-                    str(source),
-                    str(out),
-                ],
-                cwd=t,
-                env={
-                    "PATH": "/usr/bin:/bin",
-                    "PYTHONPATH": str(root / "lib"),
-                    "HOME": t,
-                },
-                timeout=50,
-                capture_output=True,
-                check=True,
-            )
-            require(out.stat().st_size < 40000000)
-            return json.loads(out.read_text())
-        except (OSError, subprocess.SubprocessError, ValueError):
+            target = drawing.cad_to_pdf(source, Path(file.filename or "model").name)
+            return json.loads(target.with_suffix(".json").read_text())
+        except (OSError, ValueError) as e:
             raise HTTPException(
-                422, "Cannot tessellate this model within the preview limits."
-            )
+                422, "Cannot read this model. Use a STEP file up to 25 MB."
+            ) from e
+
+
+@app.get("/api/sheets/{sid}/model")
+def stored_model(sid: int):
+    """Triangles, size, solid count and volume of the 3D model a sheet was drawn from."""
+    path = Path(sheet(sid)["path"]).with_suffix(".json")
+    require(path.is_file(), "This sheet has no 3D model.")
+    return Response(path.read_bytes(), media_type="application/json")
 
 
 @app.get("/api/export/{project}/{fmt}")

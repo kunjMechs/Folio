@@ -59,7 +59,7 @@ On [narrow screens](docs/mobile.png) the grid and the properties sit below the d
 
 **Recover a missed field.** In **Fields** select **Add field**, or select **Add BOM row** in **BOM**. Drag a rectangle around the source, choose the field type and enter its value. Save the observation with a reviewer and reason. **History → View source** reopens the record and original crop. Only saved changes affect exports.
 
-Optional **STEP** opens a separate 25 MB preview with orbit, zoom, bounds and solid count. Tested with [FreeCAD](https://www.freecad.org/download/) 26.3 on Apple Silicon. The bridge uses the bundled Python under /Applications/FreeCAD.app/Contents/Resources. Set FREECAD_RESOURCES for a different bundle location. Try samples/Plate-B.step and select **Reset view** after orbiting. [See the model preview](docs/model.png).
+**3D models and DXF.** Import a STEP model like a drawing. Folio draws a sheet from its geometry with three views, overall size, hole diameters, volume and, for an assembly, a nested parts list. That sheet is labeled as generated, and it is read, traced and compared like any other. Import samples/Plate-A.step and samples/Plate-B.step as two revisions, then select **3D** to orbit either one. **3D** also previews a STEP file without saving it. DXF drawings keep their text, dimensions and tolerance frames, with one sheet per paper layout. [See the 3D view](docs/model.png). No CAD program is needed.
 
 ## Optional Gemini review
 
@@ -81,13 +81,15 @@ uv run python tools/score.py
 npm --prefix web test
 ```
 
+Two more scorers download public files on the first run. `uv run python tools/gdt.py` reads tolerance frames on NIST drawings rendered as scans. `uv run python tools/abc_model.py` compares an ABC dataset model with a drilled revision B.
+
 The suite includes the bundled [FloorPlanCAD pair](samples/public/NOTICE.md) and runs offline. `uv run python tools/public_sample.py` rebuilds its revision B from the edit log. The optional [industrial drawing and valve tests](TEST_RESULTS.md#public-industrial-drawings) download public PDFs on the first run.
 
 To rebuild the release, run `uv run python tools/package.py`. This compiles the frontend and regenerates the sample report from isolated fixture data. The browser tests require Google Chrome and port 8049. They use temporary storage. See [test results](TEST_RESULTS.md) for the public industrial drawing checks, opt-in live tests and missed values. The [architecture](ARCHITECTURE.md) explains the design and its limits. Bundled samples are synthetic. No manufacturing approvals are implied.
 
 ## Formats and data access
 
-Import accepts PDF (one or many pages), SVG, PNG, JPEG and TIFF (a multi-page TIFF becomes one sheet per frame), up to 100 MB, 50 sheets and 100 megapixels per image. DWG, DXF and STEP drawings must be exported to PDF first. STEP models open in the separate preview only.
+Import accepts PDF (one or many pages), SVG, DXF, PNG, JPEG, TIFF (a multi-page TIFF becomes one sheet per frame) and STEP, up to 100 MB and 50 sheets per revision, 150 megapixels per image and 25 MB per STEP model. An A0 scan at 300 dpi is 140 megapixels. Save DWG drawings as DXF first.
 
 Everything the viewer shows is available from the local REST API. The interactive reference is at `/docs` while Folio runs.
 
@@ -96,6 +98,7 @@ Everything the viewer shows is available from the local REST API. The interactiv
 | `GET /api/projects/{name}/bom?q=screw&under={record}` | Parts with assembly path, quantity, material, file, page and source box |
 | `GET /api/projects/{name}/callouts?type=tolerance` | Dimensions and tolerances with nominal, upper and lower limits and source box |
 | `GET /api/revisions/{a}/{b}/changes` | Sheet pairing and every change between two revisions, counted by type |
+| `GET /api/sheets/{id}/model` | Triangles, size, solid count and volume of the STEP model behind a sheet |
 | `PUT /api/pairings` | Confirms that two sheets belong together |
 | `GET /api/sheets/{id}/attempts` | Each extraction try with outcome and duration |
 | `PUT /api/projects/{name}/assist` | Opts a project in or out of queued cloud readings |

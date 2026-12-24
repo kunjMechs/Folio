@@ -1,5 +1,7 @@
 # Engineering drawing review
 
+This is the original plan. STEP and DXF import were added later and are described in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Decision and scope
 
 A manufacturing engineer receives a revised drawing package. Before updating a purchase order, they need to establish which quantities or specifications changed, where geometry moved, and which details still need confirmation. The output is a reviewable change report. The system never authorizes fabrication or writes to procurement systems.

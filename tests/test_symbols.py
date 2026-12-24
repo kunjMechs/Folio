@@ -217,9 +217,9 @@ def test_sideways_dimension_on_upright_scan(name):
     rows = extract("samples/" + name, 0)
     callouts = [r for r in rows if r["kind"] == "callout"]
     assert len([r for r in callouts if r["detail"]["type"] != "balloon"]) == 4
-    assert any(r["detail"]["type"] == "balloon" for r in callouts) or name.endswith(
-        "jpg"
-    )
+    assert [
+        r["fields"]["text"] for r in callouts if r["detail"]["type"] == "balloon"
+    ] == ["2"]
     (dimension,) = [r for r in callouts if r["fields"] == {"text": "60"}]
     x, y, u, v = dimension["box"]
     assert x < 0.108 < u and y < 0.418 < v and dimension["flag"]
@@ -241,3 +241,26 @@ def test_sideways_dimension_on_upright_scan(name):
         {"item": "3", "name": "Locator assembly", "qty": "1", "material": "Mixed"},
         {"item": "3.1", "name": "Dowel pin", "qty": "1", "material": "Hardened steel"},
     ]
+
+
+@pytest.mark.parametrize("quality", [50, 75, 94])
+def test_balloons_survive_jpeg_compression(tmp_path, quality):
+    from PIL import Image
+
+    from app.extract import balloons
+
+    p = fitz.open().new_page(width=1000, height=680)
+    want = ["1", "2", "7", "12", "38"]
+    for k, t in enumerate(want):
+        x = 120 + 170 * k
+        p.draw_circle((x, 300), 16, color=(0.1, 0.18, 0.26))
+        p.insert_text((x - 4 * len(t), 305), t, fontsize=14, fontname="hebo")
+        p.draw_line((x - 11, 311), (x - 60, 380))
+    file = tmp_path / "a.jpg"
+    pix = p.get_pixmap(dpi=216)
+    Image.frombytes("RGB", (pix.width, pix.height), pix.samples).save(
+        file, quality=quality
+    )
+    with Image.open(file) as im:
+        found = balloons(im.convert("RGB"), (0, 0, 1, 1))
+    assert sorted(r["fields"]["text"] for r in found) == sorted(want)

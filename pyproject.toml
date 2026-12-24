@@ -16,6 +16,9 @@ dependencies=[
     "ruff",
     "python-dotenv>=1.2.4",
     "psycopg[binary]>=3.2,<4",
+    "cadquery-ocp-novtk>=8.0.1.1.0",
+    "ezdxf>=1.4.5",
+    "pymupdf-fonts>=1.0.5",
 ]
 [tool.pytest.ini_options]
 pythonpath=["."]

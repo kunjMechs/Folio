@@ -1868,10 +1868,10 @@ function App() {
           </button>
           <button
             className="btn"
-            title="Inspect a STEP model"
+            title="Open the 3D model"
             onClick={() => setModal("model")}
           >
-            STEP
+            3D
           </button>
           <span className="sep" />
           {!single && (
@@ -2341,7 +2341,7 @@ function App() {
                   ? "Export report"
                   : modal === "cloud"
                     ? "Send to Gemini"
-                    : "STEP inspection"
+                    : "3D model"
             }
             aria-describedby={modal === "cloud" ? "ask" : undefined}
           >
@@ -2356,7 +2356,7 @@ function App() {
                     ? "Export report"
                     : modal === "cloud"
                       ? "Send to Gemini"
-                      : "STEP inspection"}
+                      : "3D model"}
                 <button
                   type="button"
                   className="btn icon"
@@ -2370,8 +2370,9 @@ function App() {
               {modal === "import" ? (
                 <>
                   <p>
-                    PDF, SVG, PNG, JPEG or TIFF · up to 50 sheets and 100 MB per
-                    revision. Use an existing project name to append revisions.
+                    PDF, SVG, DXF, PNG, JPEG, TIFF or STEP · up to 50 sheets and
+                    100 MB per revision, 25 MB per STEP model. Use an existing
+                    project name to append revisions.
                   </p>
                   <label>
                     Project
@@ -2397,7 +2398,7 @@ function App() {
                         type="file"
                         name={name}
                         required={name === "first"}
-                        accept=".pdf,.svg,.png,.jpg,.jpeg,.tif,.tiff"
+                        accept=".pdf,.svg,.dxf,.png,.jpg,.jpeg,.tif,.tiff,.step,.stp"
                         multiple
                       />
                     </label>
@@ -2481,7 +2482,13 @@ function App() {
                 </>
               ) : (
                 <React.Suspense fallback="Loading…">
-                  <Model />
+                  <Model
+                    sheets={[a, b].flatMap((s: any, i) =>
+                      s?.model
+                        ? [{ id: s.id, label: "Revision " + "AB"[i] }]
+                        : [],
+                    )}
+                  />
                 </React.Suspense>
               )}
             </form>

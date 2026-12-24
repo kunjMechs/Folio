@@ -266,7 +266,7 @@ def semantic(left, right, offset=(0, 0)):
                 opts = [r for r in opts if r["fields"]["item"] == f["item"]]
         if kind == "callout":
             opts = sorted(
-                (r for r in opts if distance(a, r) < 0.12),
+                (r for r in opts if distance(a, r) < 0.06),
                 key=lambda r: distance(a, r),
             )[:1]
         if len(opts) != 1:

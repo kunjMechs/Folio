@@ -1,0 +1,144 @@
+{
+ "url": "https://www.nist.gov/document/nist-d2mi-modelszip",
+ "sha256": "f20e36fb68633129dfedadf209ba4836bb0e42e18f12e7a2c28140ecdfb26cf3",
+ "sheets": [
+  {
+   "file": "NIST-D2MI-Models/827-9999-904 rev c.pdf",
+   "page": 0,
+   "held_out": false,
+   "frames": [
+    "⌓ .016 A B C"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-904 rev c.pdf",
+   "page": 1,
+   "held_out": false,
+   "frames": [
+    "⌖ Ø.005Ⓛ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "∠ .008 A",
+    "⊥ .010 A B",
+    "⌓ .016",
+    "⏥ .005"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-904 rev c.pdf",
+   "page": 2,
+   "held_out": true,
+   "frames": [
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓛ A B C"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-903 rev c.pdf",
+   "page": 0,
+   "held_out": true,
+   "frames": [
+    "⌭ .005",
+    "⌖ Ø.002 A B",
+    "⌖ Ø.002 A B",
+    "⌰ Ø.002 A",
+    "⌓ .006 A B",
+    "⌖ Ø.008 A B"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-905.pdf",
+   "page": 0,
+   "held_out": true,
+   "frames": [
+    "⌭ .005 A",
+    "⌖ Ø.002 A B",
+    "⌖ Ø.002 A B",
+    "⌖ Ø.008 A B",
+    "⌓ .010 A B",
+    "⌰ .002 A",
+    "⌓ .006 A B"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-906.pdf",
+   "page": 0,
+   "held_out": true,
+   "frames": [
+    "⌓ .016 A B C"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-906.pdf",
+   "page": 1,
+   "held_out": true,
+   "frames": [
+    "⌖ Ø.005Ⓛ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "⊥ .010 A",
+    "⊥ .010 A B",
+    "∠ .008 A",
+    "⌓ .016",
+    "⏥ .005"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-906.pdf",
+   "page": 2,
+   "held_out": true,
+   "frames": [
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓛ A B C"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-907.pdf",
+   "page": 0,
+   "held_out": true,
+   "frames": [
+    "⌖ Ø.002 A B",
+    "⌖ Ø.002 A B",
+    "⌖ Ø.008 A B C",
+    "⌭ .005",
+    "⌓ .010 A B",
+    "⌰ .002 A",
+    "⌓ .006 A B"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-908.pdf",
+   "page": 0,
+   "held_out": true,
+   "frames": [
+    "⌓ .016 A B C"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-908.pdf",
+   "page": 1,
+   "held_out": true,
+   "frames": [
+    "⌖ Ø.005Ⓛ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓜ A B C",
+    "⊥ .010 A B",
+    "⊥ .010 A",
+    "∠ .008 A",
+    "⌓ .016",
+    "⏥ .005"
+   ]
+  },
+  {
+   "file": "NIST-D2MI-Models/827-9999-908.pdf",
+   "page": 2,
+   "held_out": true,
+   "frames": [
+    "⌖ Ø.005Ⓜ A B C",
+    "⌖ Ø.005Ⓛ A B C"
+   ]
+  }
+ ]
+}

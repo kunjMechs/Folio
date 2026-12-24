@@ -11,8 +11,9 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 import pymupdf as fitz
+from PIL import Image
 
-from . import drawing, store
+from . import drawing, gdt, store
 
 
 def read_signs(gray, x, y, right, bottom, guess):
@@ -161,6 +162,10 @@ def kept(key, a, run):
     return store.cached(key + digest, run)
 
 
+def crosses(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
 def scan(im, region, psm=6, fine=None):
     """fine=(W, H, crop) reads a W by H image that is rendered one tile at a time."""
     a = None if fine else np.array(im)
@@ -177,12 +182,20 @@ def scan(im, region, psm=6, fine=None):
             if tile.size == 0:
                 continue
 
-            def run(tile=tile):
+            def run(tile=tile, mode=psm):
                 return [
-                    (*w, (Doubt, Faint, str).index(type(w[4]))) for w in ocr(tile, psm)
+                    (*w, (Doubt, Faint, str).index(type(w[4]))) for w in ocr(tile, mode)
                 ]
 
-            for u, v, m, n, t, low in kept(f"ocr8-{psm}-", tile, run):
+            found = kept(f"ocr8-{psm}-", tile, run)
+            if psm == 6:
+                sparse = kept("ocr8-11-", tile, lambda run=run: run(mode=11))
+                found = found + [
+                    w
+                    for w in sparse
+                    if re.search(r"\d", w[4]) and not any(crosses(w, v) for v in found)
+                ]
+            for u, v, m, n, t, low in found:
                 hx, hy = (u + m) / 2, (v + n) / 2
                 if (
                     (x and (hx < 150 or u < 2))
@@ -1275,45 +1288,208 @@ def tables(im, area, words):
     return out, words
 
 
-def frames(im, area, words):
-    """Feature control frames on a scan: a low ruled box split into cells, and the words left.
+def tess(a, psm, letters=None):
+    """One short reading of a small prepared image."""
 
-    English Tesseract data has no geometric characteristic symbols, so the text is
-    whatever else was read and every frame is flagged for a reviewer to complete.
-    """
-    gray = np.asarray(im.convert("L"))
-    hor, ver = ruling(gray, 40)
-    out = []
-    for x, y, w, h, _ in cv.connectedComponentsWithStats(hor | ver)[2][1:]:
-        if not (40 <= h <= 0.05 * len(gray) and w >= 1.8 * h):
-            continue
-        bars = np.where(hor[y : y + h, x : x + w].mean(1) > 0.9)[0]
-        posts = np.where(ver[y : y + h, x : x + w].mean(0) > 0.85)[0]
-        if (
-            not len(bars)
-            or bars[0] > 0.15 * h
-            or bars[-1] < 0.85 * h
-            or (np.diff(posts) > 2).sum() < 2
-        ):
-            continue
-        box = spot(area, im.size, (x, y, x + w, y + h))
-        inside = within(words, box)
-        t = str(text(sorted(inside))).strip()
-        if len(t) > 16:
-            continue
-        m = re.search(NUM, t)
-        words = [v for v in words if v not in inside]
-        out.append(
-            {
-                "kind": "callout",
-                "box": box,
-                "fields": {"text": t or "?"},
-                "method": "OCR",
-                "flag": True,
-                "detail": classify("")
-                | {"type": "gdt", "nominal": m and float(m[0].replace(",", "."))},
-            }
+    def run():
+        limit = ["-c", "tessedit_char_whitelist=" + letters] if letters else []
+        return (
+            subprocess.run(
+                ["tesseract", "stdin", "stdout", "--psm", str(psm), *limit],
+                input=cv.imencode(".png", a)[1].tobytes(),
+                capture_output=True,
+                timeout=8,
+                check=True,
+            )
+            .stdout.decode()
+            .strip()
         )
+
+    return kept(f"tess1-{psm}-{letters}-", a, run)
+
+
+def inked(mask, boxes, height=48):
+    """The strokes in these boxes on clean white paper, scaled to one text height."""
+    x, y = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    r, d = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+    paper = np.full((d - y, r - x), 255, "uint8")
+    for u, v, w, h in boxes:
+        part = mask[v : v + h, u : u + w]
+        paper[v - y : v - y + h, u - x : u - x + w][part] = 0
+    size = (max(1, round((r - x) * height / (d - y))), height)
+    paper = cv.resize(paper, size, interpolation=cv.INTER_CUBIC)
+    return cv.copyMakeBorder(paper, 24, 24, 24, 24, cv.BORDER_CONSTANT, value=255)
+
+
+def spelled(mask, boxes, letters):
+    """One character for each stroke group, retried with bolder and smaller strokes."""
+    for height, bold in ((48, 0), (48, 5), (32, 3), (40, 0)):
+        paper = inked(mask, boxes, height)
+        if bold:
+            paper = cv.erode(
+                paper, cv.getStructuringElement(cv.MORPH_ELLIPSE, (bold, bold))
+            )
+        for psm in (7, 8) if len(boxes) > 1 else (10, 8):
+            t = tess(paper, psm, letters)
+            if len(t) == len(boxes):
+                return t
+    if len(boxes) == 1:
+        return None
+    each = ""
+    for b in boxes:
+        t = spelled(mask, [b], letters)
+        if not t:
+            return None
+        each += t
+    return each
+
+
+def slashed(part):
+    """A circle cut by a slash has two openings that differ in height and in side."""
+    holes = cv.connectedComponentsWithStats(
+        np.pad(~part, 1, constant_values=True).astype("uint8"), connectivity=4
+    )
+    large = [
+        c
+        for s, c in zip(holes[2][2:], holes[3][2:], strict=True)
+        if s[4] > 0.04 * part.size
+    ]
+    return len(large) == 2 and abs(large[0][0] - large[1][0]) > 0.12 * part.shape[1]
+
+
+CIRCLED = dict(zip("MLPFSTU", "ⓂⓁⓅⒻⓈⓉⓊ", strict=True))
+
+
+def framed(gray, cell, datum=False):
+    """Text of one cell of a tolerance frame, or None when a stroke stays unread."""
+    mask, boxes = gdt.marks(gray, cell)
+    out, plain = [], []
+    rings = [
+        a
+        for a in boxes
+        if a[3] > 0.35 * cell[3]
+        and any(
+            a[0] < b[0]
+            and a[1] < b[1]
+            and a[0] + a[2] > b[0] + b[2]
+            and a[1] + a[3] > b[1] + b[3]
+            and b[3] > 0.3 * a[3]
+            for b in boxes
+        )
+    ]
+    for ring in rings:
+        inside = [
+            b
+            for b in boxes
+            if b != ring
+            and ring[0] < b[0] + b[2] / 2 < ring[0] + ring[2]
+            and ring[1] < b[1] + b[3] / 2 < ring[1] + ring[3]
+        ]
+        letter = len(inside) == 1 and spelled(mask, inside, "MLPFSTU")
+        if not letter:
+            return None
+        out.append((ring[0], CIRCLED[letter]))
+        boxes = [b for b in boxes if b != ring and b not in inside]
+    tall = max((b[3] for b in boxes), default=0)
+    if not tall:
+        return None
+    for b in boxes:
+        x, y, w, h = b
+        if max(w, h) < 0.4 * tall:
+            out.append((x, "." if y + h / 2 > 0.5 * cell[3] else "'"))
+        elif not datum and slashed(mask[y : y + h, x : x + w]):
+            out.append((x, "Ø"))
+        else:
+            plain.append(b)
+    letters = "ABCDEFGHJKLMNPRSTUVWXYZ-" if datum else "0123456789"
+    if plain:
+        whole = spelled(mask, plain, letters)
+        if not whole:
+            return None
+        out += [(b[0], c) for b, c in zip(plain, whole, strict=True)]
+    return "".join(c for _, c in sorted(out))
+
+
+def frames(im, area, words, fine=None):
+    """Feature control frames on a scan, and the words left.
+
+    The symbol is named by shape, because English OCR data has none of them. Every
+    frame is flagged, and a symbol that fits no shape clearly is left as a question mark.
+    """
+    out = []
+    if fine:
+        W, H, crop = fine
+        for y in range(0, max(1, H - 250), 2200):
+            for x in range(0, max(1, W - 300), 3000):
+                r, b = min(W, x + 3800), min(H, y + 2850)
+                tile = Image.fromarray(np.asarray(crop(x, y, r, b)))
+                for row in frames(tile, spot(area, (W, H), (x, y, r, b)), [])[0]:
+                    same = [v for v in out if within([row["box"]], v["box"])]
+                    same += [v for v in out if within([v["box"]], row["box"])]
+                    if any(
+                        v["box"][2] - v["box"][0] >= row["box"][2] - row["box"][0]
+                        for v in same
+                    ):
+                        continue
+                    out = [v for v in out if v not in same] + [row]
+    else:
+        gray = np.asarray(im.convert("L"))
+        for cells in gdt.runs(gray):
+            name = gdt.symbol(gdt.marks(gray, cells[0])[0])
+            strokes = gdt.marks(gray, cells[1])[1]
+            tall = max((b[3] for b in strokes), default=0)
+            point = any(max(b[2:]) < 0.4 * tall for b in strokes)
+            if len(strokes) > 14 or not (point or name and name != "○"):
+                continue
+            try:
+                value = framed(gray, cells[1])
+                sized = value and re.fullmatch(
+                    r"S?Ø?(\d*\.\d+|\d+)[ⓂⓁⓅⒻⓈⓉⓊ]?(?:\d*\.\d+)?[ⓂⓁⓅⒻⓈⓉⓊ]?", value
+                )
+                if name:
+                    if not sized and name not in "⌖⌓⌭⌰◎⏥":
+                        continue
+                    if name == "○" and "." not in value:
+                        continue
+                else:
+                    mask, boxes = gdt.marks(gray, cells[0])
+                    if not (sized and "." in value and boxes):
+                        continue
+                    if len(boxes) == 1 and boxes[0][3] > 3 * boxes[0][2]:
+                        continue
+                    if re.search(r"[A-Za-z0-9]", tess(inked(mask, boxes), 7)):
+                        continue
+                datums = [framed(gray, c, True) or "?" for c in cells[2:]]
+            except (subprocess.SubprocessError, OSError):
+                continue
+            x, y = cells[0][:2]
+            box = spot(
+                area,
+                im.size,
+                (x, y, sum(cells[-1][::2]), max(c[1] + c[3] for c in cells)),
+            )
+            out.append(
+                {
+                    "kind": "callout",
+                    "box": box,
+                    "fields": {
+                        "text": " ".join(
+                            [name or "?", value if sized else "?", *datums]
+                        )
+                    },
+                    "method": "OCR",
+                    "flag": True,
+                    "detail": classify("")
+                    | {
+                        "type": "gdt",
+                        "symbol": name,
+                        "nominal": float(sized[1]) if sized else None,
+                    },
+                }
+            )
+    for row in out:
+        inside = within(words, row["box"])
+        words = [v for v in words if v not in inside]
     return out, words
 
 
@@ -1327,19 +1503,6 @@ def balloons(im, area):
     labels, stats = cv.connectedComponentsWithStats(
         (gray >= 145).astype("uint8"), connectivity=4
     )[1:3]
-
-    def line(a, *config):
-        return (
-            subprocess.run(
-                ["tesseract", "stdin", "stdout", "--psm", "8", *config],
-                input=cv.imencode(".png", a)[1].tobytes(),
-                capture_output=True,
-                timeout=8,
-                check=True,
-            )
-            .stdout.decode()
-            .strip()
-        )
 
     out = []
     for i, (x, y, w, h, n) in enumerate(stats):
@@ -1357,19 +1520,19 @@ def balloons(im, area):
         ):
             continue
         glyph = gray[y : y + h, x : x + w].copy()
-        glyph[cv.drawContours(np.zeros_like(disc), [edge], -1, 1, -1) == 0] = 255
+        inner = cv.drawContours(np.zeros_like(disc), [edge], -1, 1, -1)
+        trim = max(3, h // 10)
+        inner = cv.erode(
+            cv.copyMakeBorder(inner, 1, 1, 1, 1, cv.BORDER_CONSTANT),
+            cv.getStructuringElement(cv.MORPH_ELLIPSE, (trim, trim)),
+        )[1:-1, 1:-1]
+        glyph[inner == 0] = 255
         glyph = cv.resize(
             glyph, None, fx=120 / h, fy=120 / h, interpolation=cv.INTER_CUBIC
         )
+        glyph = cv.copyMakeBorder(glyph, 30, 30, 30, 30, cv.BORDER_CONSTANT, value=255)
         try:
-            digits, plain = kept(
-                "balloon1-",
-                glyph,
-                lambda glyph=glyph: [
-                    line(glyph, "-c", "tessedit_char_whitelist=0123456789"),
-                    line(glyph),
-                ],
-            )
+            digits, plain = tess(glyph, 10, "0123456789"), tess(glyph, 10)
         except (subprocess.SubprocessError, OSError):
             continue
         if re.fullmatch(r"\d{1,3}", digits) and not re.search(
@@ -1456,7 +1619,59 @@ def skew(im):
     return float(best) if abs(best) >= 0.3 and sharp(best) > SKEW * sharp(0) else 0
 
 
+def original(box, turns):
+    l, t, r, b = box
+    for _ in range(turns):
+        l, t, r, b = 1 - b, l, 1 - t, r
+    return [l, t, r, b]
+
+
+def spun(fine, turns):
+    """The full-size tile reader for the sheet after quarter turns."""
+    if not fine or not turns:
+        return fine
+    W, H, crop = fine
+    w, h = (H, W) if turns % 2 else (W, H)
+
+    def turned(x0, y0, x1, y1):
+        l, t, r, b = original((x0 / w, y0 / h, x1 / w, y1 / h), turns)
+        tile = crop(*(round(v) for v in (l * W, t * H, r * W, b * H)))
+        return np.ascontiguousarray(np.rot90(tile, turns))
+
+    return w, h, turned
+
+
+def facing(im, fine):
+    """Quarter turns that set a large sheet upright: confident words on its busiest tiles."""
+    W, H, crop = fine
+    side = min(2000, W, H)
+    across, down = max(1, round(W / side)), max(1, round(H / side))
+    ink = (np.asarray(im.convert("L")) < 128).astype(np.float32)
+    busy = cv.resize(ink, (across, down), interpolation=cv.INTER_AREA).ravel()
+    counts = [0] * 4
+    for n in busy.argsort()[::-1][:3]:
+        x = int((W - side) * (n % across) / max(1, across - 1))
+        y = int((H - side) * (n // across) / max(1, down - 1))
+        tile = crop(x, y, x + side, y + side)
+        for turns in range(4):
+            words = ocr(np.ascontiguousarray(np.rot90(tile, turns)), 6)
+            counts[turns] += sum(
+                type(w[4]) is str and bool(re.fullmatch(r"[A-Za-z]{4,}", w[4]))
+                for w in words
+            )
+    best = counts.index(max(counts))
+    return best if counts[best] > 1 + 2 * counts[0] else 0
+
+
 def read_raster(im, area, fine=None, level=False):
+    turns = facing(im, fine) if fine and not level and area == (0, 0, 1, 1) else 0
+    if turns:
+        rows = read_raster(
+            im.rotate(turns * 90, expand=True), area, spun(fine, turns), level=True
+        )
+        for row in rows:
+            row["box"] = original(row["box"], turns)
+        return rows
     angle = (
         0 if level or fine or area != (0, 0, 1, 1) or min(im.size) < 250 else skew(im)
     )
@@ -1491,7 +1706,7 @@ def read_raster(im, area, fine=None, level=False):
     if not fine:
         words = reread(im, area, words)
     best, words = tables(im, area, words)
-    found, words = frames(im, area, words)
+    found, words = frames(im, area, words, fine)
     best += found + (balloons(im, area) if RASTER_BALLOONS else [])
     best += parse(words, "OCR")
 
@@ -1510,12 +1725,6 @@ def read_raster(im, area, fine=None, level=False):
     if min(im.size) < 250 or area != (0, 0, 1, 1) or level == "turned":
         return best
 
-    def original(box, turns):
-        l, t, r, b = box
-        for _ in range(turns):
-            l, t, r, b = 1 - b, l, 1 - t, r
-        return [l, t, r, b]
-
     angle = 0
     if quality(best) < 4:
         for turns in (1, 3, 2):
@@ -1529,10 +1738,20 @@ def read_raster(im, area, fine=None, level=False):
                     row["box"] = original(row["box"], angle)
             if quality(best) >= 6:
                 break
+        if angle:
+            rotated = im.rotate(angle * 90, expand=True)
+            found = frames(rotated, area, [], spun(fine, angle))[0]
+            for row in found + balloons(rotated, area):
+                row["box"] = original(row["box"], angle)
+                best = [
+                    v
+                    for v in best
+                    if v["kind"] != "callout" or not within([v["box"]], row["box"])
+                ] + [row]
     if quality(best) >= 4:
         turns = (angle - 1) % 4
         sideways = im.rotate(turns * 90, expand=True)
-        for row in parse(scan(sideways, area, psm=11), "OCR"):
+        for row in parse(scan(sideways, area, psm=11, fine=spun(fine, turns)), "OCR"):
             l, t, r, b = row["box"]
             word = row["fields"].get("text", "")
             if row["kind"] != "callout" or not re.fullmatch(
@@ -1603,6 +1822,11 @@ def turn(box, count):
     return [l, t, r, b]
 
 
+def joined(ws, left):
+    """Whether a modifier starting at left follows the last tolerance value directly."""
+    return bool(ws) and ws[-1][4][-1:].isdigit() and abs(ws[-1][2] - left) < 0.003
+
+
 def native(p):
     """Selectable words in the original table axes, the turn that rights them, and the righted words."""
     uw, uh = p.cropbox.width, p.cropbox.height
@@ -1619,6 +1843,10 @@ def native(p):
                         )
                     ] += len(span["text"])
                     x, y, r, b = span["bbox"]
+                    if span["text"].strip() in CIRCLED.values() and joined(ws, x / uw):
+                        l, t, _, d, said = ws.pop()
+                        ws.append((l, t, r / uw, d, said + span["text"].strip()))
+                        continue
                     ws.append((x / uw, y / uh, r / uw, b / uh, span["text"].strip()))
     orientation = directions.most_common(1)[0][0] if directions else 0
     return ws, orientation, [(*turn(w[:4], orientation), w[4]) for w in ws]
@@ -1687,7 +1915,17 @@ def measured(p, ws):
 def read(path, page):
     path = Path(path)
     if path.suffix != ".pdf":
-        return read_raster(drawing.render(path, 0, 100000), (0, 0, 1, 1))
+        with Image.open(path) as im:
+            W, H = im.size
+        if W <= 5500 and H <= 6000:
+            return read_raster(drawing.render(path, 0, 100000), (0, 0, 1, 1))
+        whole = drawing.flat(path)
+
+        def part(x0, y0, x1, y1):
+            box = tuple(round(v) for v in (x0, y0, x1, y1))
+            return np.array(whole.crop(box).convert("RGB"))
+
+        return read_raster(drawing.render(path, 0, 5500), (0, 0, 1, 1), (W, H, part))
     with fitz.open(path) as doc:
         p = doc[page]
         w, h = p.rect.width, p.rect.height
@@ -1762,6 +2000,14 @@ def read(path, page):
                 [(*norm((x * uw, y * uh, r * uw, b * uh)), v) for x, y, r, b, v in ws],
                 lambda: drawing.render(path, page, 3000),
             )
+            px = int(max(4420, min(5500, w * 4.17)))
+            found = frames(drawing.render(path, page, px), (0, 0, 1, 1), [])[0]
+            extra = found + [
+                row
+                for row in extra
+                if row["kind"] == "title"
+                or not any(within([row["box"]], v["box"]) for v in found)
+            ]
             for row in extra:
                 if not any(
                     row["fields"] == prev["fields"]

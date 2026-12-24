@@ -1,10 +1,13 @@
 import io
+import subprocess
+import sys
 from pathlib import Path
 
 import pymupdf as fitz
 from PIL import Image
 
-Image.MAX_IMAGE_PIXELS = 100000000
+PIXELS = 150000000
+Image.MAX_IMAGE_PIXELS = PIXELS
 
 
 from functools import wraps
@@ -35,10 +38,10 @@ def inspect(path):
     with Image.open(path) as im:
         if (
             im.format not in ("PNG", "JPEG", "TIFF")
-            or im.width * im.height > 100000000
+            or im.width * im.height > PIXELS
             or getattr(im, "n_frames", 1) != 1
         ):
-            raise ValueError("Use a single-page PNG, JPEG or TIFF up to 100 megapixels")
+            raise ValueError("Use a single-page PNG, JPEG or TIFF up to 150 megapixels")
         im.verify()
         return [im.size]
 
@@ -56,7 +59,7 @@ def split(path):
             out = []
             for k in range(n):
                 im.seek(k)
-                if im.width * im.height > 100000000:
+                if im.width * im.height > PIXELS:
                     return [path]
                 out.append(path.with_name(f"{path.stem}-{k}.png"))
                 im.convert("RGB").save(out[-1])
@@ -72,6 +75,44 @@ def svg_to_pdf(path):
     with fitz.open(path) as svg:
         target.write_bytes(svg.convert_to_pdf())
     return target
+
+
+MODEL_BYTES = 25000000
+
+
+def cad_to_pdf(path, name):
+    """Convert a DXF drawing or a STEP model in a child process, so a bad file cannot take the server down."""
+    target = path.with_suffix(".pdf")
+    if path.suffix != ".dxf":
+        if path.stat().st_size > MODEL_BYTES:
+            raise ValueError("STEP models are limited to 25 MB")
+        with path.open("rb") as f:
+            if not f.read(200).lstrip().startswith(b"ISO-10303-21"):
+                raise ValueError("Invalid STEP file")
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "app.cad", str(path), name, str(target)],
+            capture_output=True,
+            timeout=120,
+            check=True,
+        )
+    except subprocess.SubprocessError as e:
+        raise ValueError("Cannot convert this CAD file") from e
+    return target
+
+
+def opaque(im):
+    if "A" not in im.getbands():
+        return im
+    page = Image.new("RGB", im.size, "white")
+    page.paste(im, mask=im.getchannel("A"))
+    return page
+
+
+def flat(path):
+    """The whole image at full size in grayscale."""
+    with Image.open(path) as im:
+        return opaque(im).convert("L")
 
 
 @serialized
@@ -91,11 +132,7 @@ def render(path, page, width=1500, box=(0, 0, 1, 1)):
             return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     with Image.open(path) as im:
         w, h = im.size
-        a = im.crop(tuple(round(v * s) for v, s in zip(box, (w, h, w, h))))
-        if "A" in a.getbands():
-            bg = Image.new("RGB", a.size, "white")
-            bg.paste(a, mask=a.getchannel("A"))
-            a = bg
+        a = opaque(im.crop(tuple(round(v * s) for v, s in zip(box, (w, h, w, h)))))
         a.thumbnail((max(1, round(width * (box[2] - box[0]))), 6000))
         return a.convert("RGB")
 

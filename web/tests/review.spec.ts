@@ -75,9 +75,27 @@ test("single input and optional model", async ({ page }) => {
   await expect(tab(page, "Fields")).toHaveAttribute("aria-selected", "true");
   await expect(tab(page, "Changes")).toHaveCount(0);
   await expect(row(page, "FP-120").first()).toContainText("Vector");
-  await button(page, "STEP").click();
+  await button(page, "3D").click();
   await page.getByLabel("STEP file").setInputFiles("../samples/Plate-B.step");
-  await expect(page.getByText(/120 × 60 × 10|requires FreeCAD/)).toBeVisible();
+  await expect(page.getByText(/120 × 60 × 10 mm · 1 solid/)).toBeVisible();
+});
+
+test("STEP revisions are compared and open in 3D", async ({ page }) => {
+  await page.goto("/");
+  await importFiles(page, "Plate model", "Plate-A.step", "Plate-B.step");
+  await expect(row(page, "Moved").first()).toBeVisible({ timeout: 20000 });
+  await button(page, "3D").click();
+  const dialog = page.getByRole("dialog", { name: "3D model" });
+  await expect(dialog.getByRole("status")).toContainText(
+    "120 × 60 × 10 mm · 1 solid",
+  );
+  await expect(dialog.locator("canvas")).toBeVisible();
+  const first = await dialog.getByRole("status").textContent();
+  await dialog.getByRole("button", { name: "Revision B" }).click();
+  await expect(dialog.getByRole("status")).not.toHaveText(first!);
+  await expect(
+    dialog.getByRole("button", { name: "Revision B" }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 test("confirm pairing and register translated overlay", async ({ page }) => {
@@ -290,6 +308,13 @@ test("import both revisions, trace assemblies, correct and verify all downloads"
 }) => {
   await openExample(page);
   await importFiles(page, "Assembly review", "Fixture-A.pdf", "Fixture-B.pdf");
+  await expect(page.getByLabel("Projects", { exact: true })).toHaveValue(
+    "Assembly review",
+    { timeout: 20000 },
+  );
+  await expect(page.getByText("4 of 4 sheets read")).toBeVisible({
+    timeout: 20000,
+  });
   await expect(tab(page, "Changes")).toContainText("10", { timeout: 10000 });
   await tab(page, "BOM").click();
   const child = row(page, "Dowel pin");

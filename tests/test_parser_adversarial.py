@@ -269,10 +269,10 @@ def test_scan_joins_stacked_limits(scanned):
     assert (d["type"], d["upper"], d["lower"]) == ("tolerance", 0.021, -0.008)
 
 
-def test_scan_feature_control_frame_is_flagged_for_completion(scanned):
+def test_scan_feature_control_frame_is_read_and_flagged(scanned):
     (row,) = [r for r in scanned if r["detail"]["type"] == "gdt"]
-    assert row["flag"] and row["detail"]["symbol"] is None
-    assert row["detail"]["nominal"] == 0.05 and "0.05" in row["fields"]["text"]
+    assert row["flag"] and row["detail"]["symbol"] == "∥"
+    assert row["detail"]["nominal"] == 0.05 and row["fields"]["text"] == "∥ 0.05 A"
     x, y, u, v = row["box"]
     assert x < 430 / 842 < u and y < 109 / 595 < v
 
