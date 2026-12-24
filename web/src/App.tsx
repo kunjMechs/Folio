@@ -7,6 +7,7 @@ import "@fontsource/ibm-plex-mono/latin-400.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
 import { Viewer, I } from "./Viewer";
+import { Menu, type Item } from "./Menu";
 
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 const number = (n: number) => String(n).padStart(2, "0");
@@ -33,6 +34,40 @@ const json = (method: string, body: any) => ({
 const sheetName = (s: any) =>
   s?.records.find((r: any) => r.fields.sheet)?.fields.sheet;
 const sheetLabel = (s: any) => sheetName(s) || "p" + (s.page + 1);
+// attempt counts tries already started, so a queued sheet is waiting for the next one.
+const readState = (s: any) =>
+  "Sheet " +
+  sheetLabel(s) +
+  (s.state === "queued" && s.attempt > 0
+    ? " · retrying in " +
+      Math.ceil(s.retry_in) +
+      " s, attempt " +
+      Math.min(3, s.attempt + 1) +
+      " of 3"
+    : " is being read" +
+      (s.attempt > 1 ? ", attempt " + Math.min(3, s.attempt) + " of 3" : ""));
+const unread = (s: any, what: string) =>
+  s.state === "failed"
+    ? "Sheet " + sheetLabel(s) + " could not be read. Retry it from the notice."
+    : "Sheet " +
+      sheetLabel(s) +
+      " is being read. Its " +
+      what +
+      " are listed here when the read completes.";
+// A tolerance stores deviations from the nominal. MAX and MIN store the limit itself.
+const limits = (d: any) =>
+  (d.type === "dimension"
+    ? [d.upper != null ? "max" : d.lower != null && "min", d.symbol, d.nominal]
+    : [
+        d.symbol,
+        d.nominal,
+        d.upper != null && (d.upper < 0 ? "" : "+") + d.upper,
+        d.lower,
+      ]
+  )
+    .concat(d.unit)
+    .filter((v) => v || v === 0)
+    .join(" ");
 const where = (b: number[]) =>
   (
     ["upper", "center", "lower"][Math.min(2, Math.floor((b[1] + b[3]) * 1.5))] +
@@ -163,12 +198,16 @@ function App() {
     [draft, setDraft] = useState<Record<string, string>>({}),
     [formErr, setFormErr] = useState(""),
     [modal, setModal] = useState(""),
+    [ask, setAsk] = useState<{ text: string; run: () => void } | null>(null),
     [err, setError] = useState(""),
     [msg, setMsg] = useState(""),
     [busy, setBusy] = useState(false),
     [marking, setMarking] = useState(false),
+    [menu, setMenu] = useState<any>(null),
+    [flash, setFlash] = useState<number | null>(null),
     [anchorFor, setAnchorFor] = useState<number | null>(null),
     [pins, setPins] = useState(true),
+    [theme, setTheme] = useState(document.documentElement.dataset.theme),
     [query, setQuery] = useState(""),
     [closed, setClosed] = useState<Set<number>>(new Set()),
     [gridh, setGridh] = useState(350),
@@ -186,6 +225,10 @@ function App() {
       .then(setServices)
       .catch(() => setServices(null));
   }, []);
+  function askCloud(text: string, run: () => void) {
+    setAsk({ text, run });
+    setModal("cloud");
+  }
   function reset() {
     setNum(0);
     setSel(null);
@@ -202,7 +245,6 @@ function App() {
     setTab("changes");
     setProject(p);
     setPair([]);
-    setModal("");
     setError("");
     setMsg("");
     setProjects((l) => [p, ...l.filter((x) => x !== p)]);
@@ -252,7 +294,7 @@ function App() {
     let active = true;
     api("revisions/" + left + "/" + right + "/changes")
       .then((d) => active && setRc({ ...d, of: left + ":" + right }))
-      .catch(() => active && setRc(null));
+      .catch(() => active && setRc({ of: left + ":" + right }));
     return () => {
       active = false;
     };
@@ -263,7 +305,9 @@ function App() {
     const of = (id: number) => sheets.filter((s: any) => s.revision === id);
     if (!left)
       return of(right).map((s: any) => ({ a: null, b: s, status: "single" }));
-    if (rc?.of === left + ":" + right)
+    // Until the server answers the pairs are unknown, and a guess could show the wrong sheet.
+    if (rc?.of !== left + ":" + right) return [];
+    if (rc.pairs)
       return [
         ...rc.pairs.map((p: any) => ({ ...p, a: by.get(p.a), b: by.get(p.b) })),
         ...rc.removed_sheets.map((id: number) => ({
@@ -288,14 +332,17 @@ function App() {
     a = cur?.a,
     b = cur?.b;
   const diff = cur?.status === "compared" ? cur : null;
-  const single = !a || !b;
-  const actual = !a
-    ? "b"
-    : !b
-      ? "a"
-      : view === "overlay" && !diff?.aligned
-        ? "split"
-        : view;
+  const pairing = left > 0 && !cur;
+  const single = !pairing && (!a || !b);
+  const actual = pairing
+    ? view
+    : !a
+      ? "b"
+      : !b
+        ? "a"
+        : view === "overlay" && !diff?.aligned
+          ? "split"
+          : view;
   const side = actual === "a" ? "a" : "b";
   const current = cur?.[side];
   // With one revision there is no A or B to name.
@@ -458,16 +505,17 @@ function App() {
     setForm(null);
     setSel("r" + id);
   }
-  function edit(mode = "edit", extra = {}) {
-    if (!selRec || form) return;
-    setDraft(selRec.fields);
+  function edit(mode = "edit", extra = {}, row?: any) {
+    const rec = row || selRec;
+    if (!rec || (form && !row)) return;
+    setDraft(rec.fields);
     setFormErr("");
     setSuggestion(null);
     setMarking(false);
     setForm({
-      ...selRec,
+      ...rec,
       mode,
-      fields: mode === "edit" ? selRec.fields : {},
+      fields: mode === "edit" ? rec.fields : {},
       ...extra,
     });
   }
@@ -488,6 +536,136 @@ function App() {
       sheet: current.id,
       box,
     });
+  }
+  function move(step: number) {
+    const i = nav.indexOf(sel!);
+    pick(
+      nav[
+        i < 0
+          ? step > 0
+            ? 0
+            : nav.length - 1
+          : Math.max(0, Math.min(nav.length - 1, i + step))
+      ],
+    );
+  }
+  function markSource() {
+    const on = !(marking && anchorFor === selRec.id);
+    setAnchorFor(on ? selRec.id : null);
+    setMarking(on);
+    setMsg(on ? "Drag a box around the further source region" : "");
+  }
+  function markNew() {
+    setForm(null);
+    setSel(null);
+    setAnchorFor(null);
+    setMarking(!marking);
+  }
+  const copy = (text: string) =>
+    navigator.clipboard
+      .writeText(text)
+      .then(() => setMsg("Copied · " + text))
+      .catch(() => setError("The browser blocked copying."));
+  // A row or box is selected first, so its menu reads the current selection.
+  function openMenu(e: React.MouseEvent, key: string | null, past?: any) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (key) pick(key);
+    const r = e.currentTarget.getBoundingClientRect();
+    const click = e.type === "click";
+    setMenu({
+      x: click ? r.right : e.clientX,
+      y: click ? r.bottom : e.clientY,
+      row: !!key,
+      past,
+      n: Date.now(),
+    });
+  }
+  function menuItems(): Item[] {
+    if (menu.past)
+      return [
+        { label: "Show source", run: () => openRecord(menu.past.record) },
+        { label: "Copy value", run: () => copy(menu.past.text) },
+      ];
+    if (!menu.row)
+      return [
+        ...(marking
+          ? [{ label: "Cancel drawing", run: () => setMarking(false) }]
+          : current?.state === "done" &&
+              (activeTab === "bom" || activeTab === "fields")
+            ? [
+                {
+                  label: activeTab === "bom" ? "Add BOM row" : "Add field",
+                  run: markNew,
+                },
+              ]
+            : []),
+        { label: "Zoom in", hint: "+", run: () => viewer.current?.zoom(1.25) },
+        { label: "Zoom out", hint: "-", run: () => viewer.current?.zoom(0.8) },
+        { label: "Fit drawing", hint: "F", run: () => viewer.current?.fit() },
+        {
+          label: pins ? "Hide boxes" : "Show boxes",
+          run: () => setPins(!pins),
+        },
+      ];
+    return [
+      { label: "Show evidence", hint: "Enter", run: evidence },
+      {
+        label: "Correct value",
+        hint: "C",
+        off: !selRec || !!form,
+        run: () => edit(),
+      },
+      ...(selRec?.flag
+        ? [
+            {
+              label: "Mark confirmed",
+              off: !!form,
+              run: () => edit("confirm"),
+            },
+          ]
+        : []),
+      ...(selRec && current?.id === selRec.sheet
+        ? [
+            {
+              label: "Add source region",
+              off: !!form || marking,
+              run: markSource,
+            },
+          ]
+        : []),
+      ...(selRec?.anchors || []).map((_: any, i: number) => ({
+        label: "Remove source " + (i + 2),
+        off: !!form,
+        run: () => edit("unsource", { index: i }),
+      })),
+      ...(selRow?.field || selRec
+        ? [
+            {
+              label: "Copy value",
+              run: () =>
+                copy(
+                  selRow
+                    ? (selRow.old || "—") + " → " + (selRow.new || "—")
+                    : keysOf(selRec.fields)
+                        .map((k) => selRec.fields[k])
+                        .filter(Boolean)
+                        .join(" / "),
+                ),
+            },
+          ]
+        : []),
+    ];
+  }
+  function dismiss() {
+    if (busy) return;
+    if (modal) setModal("");
+    else if (form) {
+      setForm(null);
+      requestAnimationFrame(() => document.getElementById("bCorr")?.focus());
+    } else if (marking) setMarking(false);
+    else if (err) setError("");
+    else setSel(null);
   }
   function evidence() {
     if (!sel) return;
@@ -560,6 +738,7 @@ function App() {
       await load(project);
       setForm(null);
       if (mode === "add") setSel("r" + saved.id);
+      setFlash(form.id ?? saved.id);
       setMsg(
         FORMS[mode].title + " saved to History (" + (history.length + 1) + ")",
       );
@@ -593,6 +772,7 @@ function App() {
         body,
       });
       open(name);
+      setModal("");
     } catch (e) {
       fail(e);
     } finally {
@@ -642,16 +822,7 @@ function App() {
     const keys = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.key === "Escape") {
-        if (busy) return;
-        if (modal) setModal("");
-        else if (form) {
-          setForm(null);
-          requestAnimationFrame(() =>
-            document.getElementById("bCorr")?.focus(),
-          );
-        } else if (marking) setMarking(false);
-        else if (err) setError("");
-        else setSel(null);
+        dismiss();
         return;
       }
       if (
@@ -666,16 +837,7 @@ function App() {
       if (step) {
         if (!nav.length) return;
         e.preventDefault();
-        const i = nav.indexOf(sel!);
-        pick(
-          nav[
-            i < 0
-              ? step > 0
-                ? 0
-                : nav.length - 1
-              : Math.max(0, Math.min(nav.length - 1, i + step))
-          ],
-        );
+        move(step);
       } else if (e.key === "Enter" && !target.closest("button,a")) {
         e.preventDefault();
         evidence();
@@ -687,7 +849,7 @@ function App() {
           KeyB: () => !single && show("b"),
           KeyF: () => viewer.current?.fit(),
           KeyI: () => setModal("import"),
-          KeyE: () => setModal("export"),
+          KeyE: () => current && !pending && setModal("export"),
           KeyC: () => edit(),
           KeyH: () => document.getElementById("sheet")?.focus(),
           Equal: () => viewer.current?.zoom(1.25),
@@ -727,7 +889,15 @@ function App() {
   }, [form?.mode, form?.id]);
 
   const trProps = (key: string) => ({
-    className: "row" + (sel === key ? " sel" : ""),
+    className:
+      "row" +
+      (sel === key ? " sel" : "") +
+      (flash &&
+      (key === "r" + flash ||
+        rows.some((r: any) => r.key === key && r.src?.id === flash))
+        ? " saved"
+        : ""),
+    onAnimationEnd: () => setFlash(null),
     "aria-selected": sel === key,
     onClick: () => {
       pick(key);
@@ -735,7 +905,36 @@ function App() {
       document.getElementById("gridwrap")?.focus({ preventScroll: true });
     },
     onDoubleClick: evidence,
+    onContextMenu: (e: React.MouseEvent) => openMenu(e, key),
   });
+  const actCell = (key: string, label: string, rec: any) => (
+    <td className="act" onDoubleClick={(e) => e.stopPropagation()}>
+      {rec && (
+        <button
+          className="tw"
+          title="Correct value"
+          aria-label={"Correct " + label}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (form && key === sel) return;
+            pick(key);
+            edit("edit", {}, rec);
+          }}
+        >
+          <I n="pencil" />
+        </button>
+      )}
+      <button
+        className="tw"
+        title="More actions"
+        aria-haspopup="menu"
+        aria-label={"Actions for " + label}
+        onClick={(e) => openMenu(e, key)}
+      >
+        <I n="dots" />
+      </button>
+    </td>
+  );
   const stCell = (s: string) => (
     <td className={s === "review" ? "review" : ""}>
       <Status s={s} />
@@ -753,9 +952,7 @@ function App() {
           {cur?.status === "confirm"
             ? "Confirm that these two sheets belong together to list their changes."
             : waiting
-              ? "Sheet " +
-                sheetLabel(waiting) +
-                " is being read. Its changes are listed here when the read completes."
+              ? unread(waiting, "changes")
               : "Waiting for the comparison."}
         </p>
       );
@@ -780,6 +977,7 @@ function App() {
         <td className="mono l vb">{r.new || "—"}</td>
         <td className="mono">{box3(r.a) || none}</td>
         <td className="mono">{box3(r.b) || none}</td>
+        {actCell(r.key, r.n + " " + r.record, r.src)}
       </tr>
     );
     const geo = rows.filter((r: any) => r.g),
@@ -799,11 +997,12 @@ function App() {
             <th>Rev B</th>
             <th className="r">Box A</th>
             <th className="r">Box B</th>
+            <th className="act">Actions</th>
           </tr>
         </thead>
         <tbody>
           <tr className="grp">
-            <td colSpan={10}>
+            <td colSpan={11}>
               Geometry
               <span>
                 {diff.aligned
@@ -814,14 +1013,14 @@ function App() {
           </tr>
           {geo.map(tr)}
           <tr className="grp">
-            <td colSpan={10}>
+            <td colSpan={11}>
               Records<span>{rec.length} changes · old and new values</span>
             </td>
           </tr>
           {rec.map(tr)}
           {noise.length > 0 && (
             <tr className="grp">
-              <td colSpan={10}>
+              <td colSpan={11}>
                 Read differences on unchanged pixels
                 <span>{noise.length} · not counted as changes</span>
               </td>
@@ -849,6 +1048,7 @@ function App() {
               <td className="mono l">{c.new || "—"}</td>
               <td className="mono">{box3(c.a) || none}</td>
               <td className="mono">{box3(c.b) || none}</td>
+              <td className="act" />
             </tr>
           ))}
         </tbody>
@@ -858,12 +1058,7 @@ function App() {
   function recordsGrid() {
     if (!current) return null;
     if (current.state !== "done")
-      return (
-        <p className="empty">
-          Sheet {sheetLabel(current)} is being read. Its records are listed here
-          when the read completes.
-        </p>
-      );
+      return <p className="empty">{unread(current, "records")}</p>;
     if (!records.length)
       return (
         <p className="empty">
@@ -895,6 +1090,7 @@ function App() {
               <th>Status</th>
               <th>Method</th>
               <th className="r">Box {S}</th>
+              <th className="act">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -945,6 +1141,7 @@ function App() {
                   {stCell(statusOf(r))}
                   <td>{method(r)}</td>
                   <td className="mono">{box3(r.box)}</td>
+                  {actCell("r" + r.id, recordLabel(r), r)}
                 </tr>
               );
             })}
@@ -964,6 +1161,7 @@ function App() {
           {stCell(statusOf(r))}
           <td>{method(r)}</td>
           <td className="mono">{box3(r.box)}</td>
+          {actCell("r" + r.id, recordLabel(r), r)}
         </tr>
       );
     };
@@ -981,12 +1179,13 @@ function App() {
             <th>Status</th>
             <th>Method</th>
             <th className="r">Box {S}</th>
+            <th className="act">Actions</th>
           </tr>
         </thead>
         <tbody>
           {title.length > 0 && (
             <tr className="grp">
-              <td colSpan={8}>
+              <td colSpan={9}>
                 Title block<span>{title.length} fields</span>
               </td>
             </tr>
@@ -994,7 +1193,7 @@ function App() {
           {title.map(line)}
           {call.length > 0 && (
             <tr className="grp">
-              <td colSpan={8}>
+              <td colSpan={9}>
                 Callouts<span>{call.length} fields · with type</span>
               </td>
             </tr>
@@ -1033,7 +1232,16 @@ function App() {
             const changed = Object.keys(now).filter((k) => old[k] !== now[k]);
             // A review step that leaves the value as it is.
             return (h.action === "edit" ? changed : [""]).map((k) => (
-              <tr key={h.id + k} className="row">
+              <tr
+                key={h.id + k}
+                className="row"
+                onContextMenu={(e) =>
+                  openMenu(e, null, {
+                    record: h.record,
+                    text: k ? now[k] : Object.values(now).join(" / "),
+                  })
+                }
+              >
                 <td className="mono l">{h.at}</td>
                 <td>{h.reviewer}</td>
                 <td>
@@ -1068,7 +1276,13 @@ function App() {
       return (
         <>
           <div className="sh">{FORMS[form.mode].title}</div>
-          <form className="corr" id="form" noValidate onSubmit={save}>
+          <form
+            className="corr"
+            id="form"
+            key={form.mode + form.id}
+            noValidate
+            onSubmit={save}
+          >
             {form.mode === "add" && form.kind !== "bom" && (
               <>
                 <label htmlFor="fType">Field type</label>
@@ -1175,31 +1389,33 @@ function App() {
                     type="button"
                     className="btn"
                     disabled={reading}
-                    onClick={() => {
-                      if (
-                        !confirm(
-                          "Send only the selected region to Gemini for transcription?",
-                        )
+                    onClick={() =>
+                      askCloud(
+                        "Send only the selected region to Gemini for transcription?",
+                        () => {
+                          setReading(true);
+                          api("vision/" + form.id, { method: "POST" })
+                            .then((r) => {
+                              if (r.state === "done")
+                                return setSuggestion({
+                                  id: form.id,
+                                  text: r.text,
+                                });
+                              setMsg(
+                                "Cloud reading queued, retrying in " +
+                                  Math.ceil(r.retry_in) +
+                                  " s",
+                              );
+                              setTimeout(
+                                () => load(project),
+                                (r.retry_in + 3) * 1000,
+                              );
+                            })
+                            .catch((e) => setFormErr(String(e.message)))
+                            .finally(() => setReading(false));
+                        },
                       )
-                        return;
-                      setReading(true);
-                      api("vision/" + form.id, { method: "POST" })
-                        .then((r) => {
-                          if (r.state === "done")
-                            return setSuggestion({ id: form.id, text: r.text });
-                          setMsg(
-                            "Cloud reading queued, retrying in " +
-                              Math.ceil(r.retry_in) +
-                              " s",
-                          );
-                          setTimeout(
-                            () => load(project),
-                            (r.retry_in + 3) * 1000,
-                          );
-                        })
-                        .catch((e) => setFormErr(String(e.message)))
-                        .finally(() => setReading(false));
-                    }}
+                    }
                   >
                     {reading ? "Reading crop…" : "Suggest from crop · cloud"}
                   </button>
@@ -1238,12 +1454,7 @@ function App() {
             className="btn"
             aria-pressed={marking && anchorFor === selRec.id}
             title="Drag a box around a further place on this sheet that shows the same value"
-            onClick={() => {
-              const on = !(marking && anchorFor === selRec.id);
-              setAnchorFor(on ? selRec.id : null);
-              setMarking(on);
-              setMsg(on ? "Drag a box around the further source region" : "");
-            }}
+            onClick={markSource}
           >
             Add source region
           </button>
@@ -1385,17 +1596,7 @@ function App() {
             {d?.nominal != null && (
               <>
                 <dt>Limits</dt>
-                <dd className="mono">
-                  {[
-                    d.symbol,
-                    d.nominal,
-                    d.upper != null && "+" + d.upper,
-                    d.lower != null && d.lower,
-                    d.unit,
-                  ]
-                    .filter((v) => v || v === 0)
-                    .join(" ")}
-                </dd>
+                <dd className="mono">{limits(d)}</dd>
               </>
             )}
             {(parent || r.fields.item?.includes(".")) && (
@@ -1546,20 +1747,20 @@ function App() {
               checked={!!data.assist}
               onChange={(e) => {
                 const enabled = e.target.checked;
-                if (
-                  enabled &&
-                  !confirm(
+                const apply = () =>
+                  act(
+                    api(
+                      "projects/" + encodeURIComponent(project) + "/assist",
+                      json("PUT", { enabled }),
+                    ),
+                    enabled ? "Cloud readings requested" : "Cloud readings off",
+                  );
+                if (enabled)
+                  askCloud(
                     "Send the crops of uncertain regions in this project to Gemini? Readings stay unverified until you save a correction.",
-                  )
-                )
-                  return;
-                act(
-                  api(
-                    "projects/" + encodeURIComponent(project) + "/assist",
-                    json("PUT", { enabled }),
-                  ),
-                  enabled ? "Cloud readings requested" : "Cloud readings off",
-                );
+                    apply,
+                  );
+                else apply();
               }}
             />
             Cloud readings for regions that need review
@@ -1603,6 +1804,7 @@ function App() {
     (diff && !diff.aligned) ||
     (rc?.identical && left > 0) ||
     sheets.some((s: any) => s.state === "failed");
+  const otherTheme = theme === "dark" ? "light" : "dark";
   const hold = (e: React.FocusEvent) => {
     originRef.current = e.target as HTMLElement;
   };
@@ -1779,7 +1981,7 @@ function App() {
               ))}
             </select>
           </label>
-          {!single && sideSheets(right).length > 1 && (
+          {b && !single && sideSheets(right).length > 1 && (
             <label className="lab">
               <span>B page</span>
               <select
@@ -1812,6 +2014,18 @@ function App() {
               </select>
             </label>
           )}
+          <button
+            className="btn icon theme"
+            title={"Switch to " + otherTheme + " theme"}
+            aria-label={"Switch to " + otherTheme + " theme"}
+            onClick={() => {
+              document.documentElement.dataset.theme = otherTheme;
+              localStorage.theme = otherTheme;
+              setTheme(otherTheme);
+            }}
+          >
+            <I n={theme === "dark" ? "sun" : "moon"} />
+          </button>
         </header>
         <aside className="notices" aria-label="Notices" hidden={!notices}>
           {services?.ocr === false && (
@@ -1883,6 +2097,7 @@ function App() {
               marks={extra.length ? [...marks, ...extra] : marks}
               sel={sel}
               onPick={pick}
+              onMenu={openMenu}
               marking={marking}
               onRegion={addRegion}
               onZoom={setZoom}
@@ -1893,15 +2108,7 @@ function App() {
                   <div>
                     <strong>
                       <I n="flag" />
-                      {waiting.retry_in > 0 || waiting.attempt > 1
-                        ? "Sheet " +
-                          sheetLabel(waiting) +
-                          " · retrying in " +
-                          Math.ceil(waiting.retry_in) +
-                          " s, attempt " +
-                          Math.min(3, waiting.attempt + 1) +
-                          " of 3"
-                        : "Sheet " + sheetLabel(waiting) + " is being read"}
+                      {readState(waiting)}
                     </strong>
                     <p>
                       {waiting.source_name} page {waiting.page + 1}. Its records
@@ -1916,7 +2123,10 @@ function App() {
               {err ? "Drawing unavailable" : "Opening workspace…"}
             </section>
           )}
-          <aside className="props" aria-label="Properties">
+          <aside
+            className={"props" + (reading ? " reading" : "")}
+            aria-label="Properties"
+          >
             {properties()}
           </aside>
           <div
@@ -1992,25 +2202,27 @@ function App() {
                       <button
                         className="btn"
                         disabled={reading}
-                        onClick={async () => {
-                          if (
-                            !confirm(
-                              "Send only the detected parts-table rows to Gemini? Suggestions remain separate until you save a correction.",
-                            )
+                        onClick={() =>
+                          askCloud(
+                            "Send only the detected parts-table rows to Gemini? Suggestions remain separate until you save a correction.",
+                            async () => {
+                              setReading(true);
+                              try {
+                                const result = await api(
+                                  "table/" + current.id,
+                                  {
+                                    method: "POST",
+                                  },
+                                );
+                                setRows((old) => ({ ...old, ...result }));
+                              } catch (e) {
+                                fail(e);
+                              } finally {
+                                setReading(false);
+                              }
+                            },
                           )
-                            return;
-                          setReading(true);
-                          try {
-                            const result = await api("table/" + current.id, {
-                              method: "POST",
-                            });
-                            setRows((old) => ({ ...old, ...result }));
-                          } catch (e) {
-                            fail(e);
-                          } finally {
-                            setReading(false);
-                          }
-                        }}
+                        }
                       >
                         {reading ? "Reading table…" : "Check table with Gemini"}
                       </button>
@@ -2019,12 +2231,7 @@ function App() {
                     <button
                       className="btn"
                       aria-pressed={marking}
-                      onClick={() => {
-                        setForm(null);
-                        setSel(null);
-                        setAnchorFor(null);
-                        setMarking(!marking);
-                      }}
+                      onClick={markNew}
                     >
                       {marking
                         ? "Cancel selection"
@@ -2062,23 +2269,31 @@ function App() {
                   : recordsGrid()}
             </div>
           </section>
+          {menu && (
+            <Menu
+              key={menu.n}
+              x={menu.x}
+              y={menu.y}
+              items={menuItems()}
+              onClose={() => setMenu(null)}
+            />
+          )}
         </main>
         <footer className="status">
+          <i
+            className={"load" + (done < sheets.length ? " on" : "")}
+            aria-hidden="true"
+            style={{
+              transform: `scaleX(${sheets.length ? done / sheets.length : 0})`,
+            }}
+          />
           <span>
             {done} of {sheets.length} sheets read
           </span>
           {slow && (
             <span className="warn">
               <I n="flag" />
-              {slow.retry_in > 0 || slow.attempt > 1
-                ? "Sheet " +
-                  sheetLabel(slow) +
-                  " · retrying in " +
-                  Math.ceil(slow.retry_in) +
-                  " s, attempt " +
-                  Math.min(3, slow.attempt + 1) +
-                  " of 3"
-                : "Sheet " + sheetLabel(slow) + " is being read"}
+              {readState(slow)}
             </span>
           )}
           <span className="cur" role="status">
@@ -2090,13 +2305,33 @@ function App() {
             </span>
           ) : (
             <span className="grow" role="status">
-              {msg}
+              {msg && (
+                <span key={msg} className="msg">
+                  {msg}
+                </span>
+              )}
             </span>
           )}
-          <span className="hints">
-            <kbd>Up</kbd>
-            <kbd>Down</kbd> row <kbd>Enter</kbd> evidence <kbd>C</kbd> correct{" "}
-            <kbd>Esc</kbd> close
+          <span className="hints" role="group" aria-label="Selection">
+            {(
+              [
+                ["Up", "Previous row", !nav.length, () => move(-1)],
+                ["Down", "Next row", !nav.length, () => move(1)],
+                ["Enter", "Evidence", !sel, evidence],
+                ["C", "Correct", !selRec || !!form, () => edit()],
+                [
+                  "Esc",
+                  form || marking ? "Cancel edit" : "Clear selection",
+                  busy || !(form || marking || err || sel),
+                  dismiss,
+                ],
+              ] as [string, string, boolean, () => void][]
+            ).map(([key, label, off, run]) => (
+              <button key={key} type="button" disabled={off} onClick={run}>
+                <kbd aria-hidden="true">{key}</kbd>
+                {label}
+              </button>
+            ))}
           </span>
           <span className="rd xy">{xy || "x 0.000  y 0.000"}</span>
           <span className="rd">{zoom}%</span>
@@ -2118,8 +2353,11 @@ function App() {
                 ? "Import drawings"
                 : modal === "export"
                   ? "Export report"
-                  : "STEP inspection"
+                  : modal === "cloud"
+                    ? "Send to Gemini"
+                    : "STEP inspection"
             }
+            aria-describedby={modal === "cloud" ? "ask" : undefined}
           >
             <form
               onSubmit={modal === "import" ? submit : (e) => e.preventDefault()}
@@ -2130,7 +2368,9 @@ function App() {
                   ? "Import drawings"
                   : modal === "export"
                     ? "Export report"
-                    : "STEP inspection"}
+                    : modal === "cloud"
+                      ? "Send to Gemini"
+                      : "STEP inspection"}
                 <button
                   type="button"
                   className="btn icon"
@@ -2188,7 +2428,11 @@ function App() {
                     <button
                       className="btn"
                       type="button"
-                      onClick={() => demo().catch(fail)}
+                      onClick={() =>
+                        demo()
+                          .then(() => setModal(""))
+                          .catch(fail)
+                      }
                     >
                       Load fresh example
                     </button>
@@ -2225,6 +2469,29 @@ function App() {
                       </a>
                     ))
                   )}
+                </>
+              ) : modal === "cloud" ? (
+                <>
+                  <p id="ask">{ask?.text}</p>
+                  <div className="acts">
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => {
+                        setModal("");
+                        ask?.run();
+                      }}
+                    >
+                      Send
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setModal("")}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </>
               ) : (
                 <React.Suspense fallback="Loading…">

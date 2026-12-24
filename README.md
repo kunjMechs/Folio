@@ -47,6 +47,12 @@ The screen has four parts: a toolbar, the drawing, a **Properties** panel on the
 
 **Add source region** attaches a further place on the sheet that shows the same value. Drag the box, then enter your name and the reason. The panel then lists each source crop and the drawing boxes it while the record is selected. **Remove source** under a crop detaches it again and asks for a name and reason too. History records both steps with the region.
 
+Right-click a row or a box on the drawing for its actions: show evidence, correct value, mark confirmed, add or remove a source region and copy. The **Actions** column has the same menu, plus a pencil that opens the correction form. Right-click empty drawing space to zoom, fit, hide boxes or add a record.
+
+The buttons in the status bar step through rows, open the evidence, start a correction and clear the selection. Every shortcut also has a button.
+
+The sun or moon button at the end of the toolbar switches between the light and dark theme. The browser keeps the choice. Drawings and source crops keep their printed colors in both themes.
+
 Keyboard: O, S, A and B switch the view. F fits, plus and minus zoom, C opens the correction form, Escape closes it. I and E open import and export.
 
 On [narrow screens](docs/mobile.png) the grid and the properties sit below the drawing, and split view stacks the two revisions.
@@ -59,7 +65,7 @@ Optional **STEP** opens a separate 25 MB preview with orbit, zoom, bounds and so
 
 The walkthrough runs offline after setup. To enable suggestions, create a private `.env` alongside this README. Use one line for `GEMINI_API_KEY` with your own value after an equals sign. The tested model setting is `GEMINI_MODEL=gemini-4-hydrogen`. Server environment variables take precedence. Keep the file private and outside shared archives.
 
-Select a record, choose **Correct value**, then **Suggest from crop · cloud**. **Cloud readings for regions that need review** in the properties panel requests readings for every flagged region of the project. For a detected four-column scanned parts list, open **BOM → Check table with Gemini**. Confirming sends the cropped region, including any visible surrounding text, to Google. Only use content you are authorized to send. Provider charges and quota limits may apply. Compare the unverified suggestion with the original. **Copy to draft** fills the form. Only saving a correction changes the record and adds a history entry.
+Select a record, choose **Correct value**, then **Suggest from crop · cloud**. **Cloud readings for regions that need review** in the properties panel requests readings for every flagged region of the project. For a scanned parts list with ruled item, name, material and quantity columns in that order, open **BOM → Check table with Gemini**. Confirming sends the cropped region, including any visible surrounding text, to Google. Only use content you are authorized to send. Provider charges and quota limits may apply. Compare the unverified suggestion with the original. **Copy to draft** fills the form. Only saving a correction changes the record and adds a history entry.
 
 ![The correction form with the source tolerance, before requesting an optional cloud suggestion](docs/vision.png)
 

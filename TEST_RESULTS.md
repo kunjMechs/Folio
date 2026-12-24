@@ -1,6 +1,6 @@
 # Verification record
 
-Tests ran locally on Apple Silicon. A clean test copied the source files to a fresh folder with spaces in its path, installed locked dependencies and built the viewer against a separate PostgreSQL database. The test folder started without a key, compiled assets or installed modules. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 257 Python tests, fourteen offline Chrome workflows and one touch workflow that runs on WebKit with iPhone 14, iPad and iPad Pro landscape profiles. Two additional live tests require explicit opt-in. Both passed on 2026-12-24 against the current screen: the synthetic tolerance crop returned Ø12 ±0.05, and the public valve table matched 20 of 20 item numbers and 20 of 20 quantities.
+Tests ran locally on Apple Silicon. A clean test copied the source files to a fresh folder with spaces in its path, installed locked dependencies and built the viewer against a separate PostgreSQL database. The test folder started without a key, compiled assets or installed modules. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 258 Python tests, 24 offline Chrome workflows and one touch workflow that runs on WebKit with iPhone 14, iPad and iPad Pro landscape profiles. Two additional live tests require explicit opt-in. Both passed on 2026-12-24 through the in-app **Send to Gemini** dialog: the synthetic tolerance crop returned Ø12 ±0.05, and the public valve table matched 20 of 20 item numbers and 20 of 20 quantities.
 
 Database tests ran on PostgreSQL 17.10. Four concurrent workers claimed two sheets exactly once each. A locked first job allowed a worker to claim the second sheet. A nonnumeric corrected quantity retained its text and set the numeric parts column to null. Browser and API tests use isolated schemas.
 
@@ -8,9 +8,11 @@ During an earlier check, the bundled viewer launched with `uv run --frozen pytho
 
 ## Interface checks
 
+Ten workflows were added with the mouse controls, the dark theme and the final read of the code. They cover selected buttons under the pointer, the consent dialog before any cloud request, a review done with the mouse only, a dialog opened before the projects load, the right-click menus and the Actions column, motion with and without reduced motion, a second change of the same record corrected while its form is open, the wording of limits, retries and unread sheets, sheet pairing while the server answer is delayed, and switching the theme and keeping it after a reload.
+
 Four additional Chrome workflows cover keyboard navigation with sheet switching and the grid splitter, small screens and dialogs, source comparison through to the in-panel correction form, and wheel zoom toward the cursor, drag pan and focus restoration. A further workflow imports the two multi-page PDFs, verifies the parent of item 3.1, folds the tree, edits its quantity and reloads. It downloads JSON, CSV and HTML, then verifies the changed quantity, history, parent link and source coordinates across the outputs. The automated suite skips provider calls unless explicitly enabled. A pinch with two touch points must triple the zoom about its midpoint. The touch workflow taps through a change, drags the sheet, requires every toolbar and grid control to be at least 24 pixels and form text at least 16 pixels, and checks for horizontal overflow and script errors. These are browser device profiles, not physical phones or tablets. Two more workflows confirm an uncertain reading without changing it, refuse the confirmation without a reviewer and reason, and attach a second source region to a record and remove it again.
 
-For the current screen, a Chrome layout check covered 12 viewport widths from 320 to 1920 pixels and measured no horizontal page overflow. An axe-core scan reported zero violations in 25 tested states, including the two source region forms, a history with source entries and the iPhone 14 and iPad profiles on WebKit, among them the confirmation form, marking a further source, a record with two sources and a history holding a confirmation, plus: the initial split comparison, a selected change, overlay, revision A only, the correction form, BOM, fields with a selected and with a flagged record, region marking, history, import, a pair awaiting confirmation, export, STEP and a 390 pixel viewport. These checks do not establish full accessibility or physical device compatibility.
+For the current screen, a Chrome layout check covered 12 viewport widths from 320 to 1920 pixels and measured no horizontal page overflow. An axe-core scan reported zero violations in 28 tested states, in the light theme and again in the dark theme. In Chrome: the split comparison, a selected change, the row, drawing and history menus, overlay, revision A only, the correction form, the two cloud dialogs, BOM, import, export, STEP, a flagged field, the confirmation form, marking a source, both source region forms, a record with two sources, history and a pair awaiting confirmation. On WebKit with the iPhone 14 and iPad profiles: the split comparison, the correction form and the row menu. The same run used **Copy value**, **Mark confirmed**, **Add source region**, **Remove source** and **Show source** from the menus, and confirmed that cancelling a cloud dialog sends nothing. These checks do not establish full accessibility or physical device compatibility.
 
 ## Bundled samples
 
@@ -82,36 +84,36 @@ Run on 2026-12-24, Apple M5, 24 GB, macOS, PostgreSQL 17.10, Tesseract 5.5.2, Py
 | R04 | Dimension, feature control frame and note located. Diameter and ± kept. Asymmetric limits parsed. Balloon told from dimension. Unknown symbol flagged. Inch, one-sided, both-negative and degree-minute limits. Fit class kept. Balloons, stacked limits and control frames on scans. | 2867cd12, generated sheets | test_parser_callouts.py, test_parser_classify.py, test_tolerances_are_queryable_with_limits_and_source | partial: a control frame on a scan is located and flagged, its symbol is entered by the reviewer; balloons are missed on JPEG scans |
 | R05 | Old and new quantity, material and revision. Added and removed rows. Reordered row unchanged. Unread region stays unresolved. A value repeated on several sheets counts once. A tolerance change states whether limits tightened. | 2867cd12 → 1b8821e8 | tools/score.py records 6 of 6 with 0 extra, test_bom_actual_diff_and_control, test_unfinished_and_extra_sheets_keep_the_summary_incomplete | pass |
 | R06 | Added, removed and moved features. A move counts once with both places. Shift, turn and resize of the same sheet give no changes, including a skewed rescan on a larger canvas. Unrelated sheets rejected. | 3084cb8c → 3a1e6d1d, 4d3085b2, 32003a1b | tools/score.py visual 4 of 4 with 0 extra, test_alignment.py, test_public.py | pass |
-| R07 | Pan, zoom, select from list or overlay, open the right revision, sheet and region, overlay aligned across zoom. | fixture pair | `npm --prefix web test`, 11 workflows | pass for the current viewer. Repeat after the viewer redesign. |
+| R07 | Pan, zoom, select from list or overlay, open the right revision, sheet and region, overlay aligned across zoom. | fixture pair | `npm --prefix web test`, 24 Chrome workflows and the touch workflow on three WebKit profiles | pass |
 | R08 | Edit, reload, restart. Old and new value, editor, time, reason, source box. Summary recomputed. A and B independent for identical bytes. | fixture pair | test_compare.py, test_review.py, test_query.py | pass |
-| R09 | Vector text parsed directly, scanned table by OCR on the same page. Only the chosen crop leaves, only after opt-in. No key still allows local review. | 566a304f, fixture | test_mixed, test_assist.py | pass with a test provider. Live provider skipped in this run. |
+| R09 | Vector text parsed directly, scanned table by OCR on the same page. Only the chosen crop leaves, only after opt-in. No key still allows local review. | 566a304f, fixture | test_mixed, test_assist.py | pass with a test provider, and with the live provider in two opt-in tests |
 | R10 | HTTP 429 with Retry-After, timeout, invalid reply, worker crash. Resume without duplicate rows. Finished sheets and failed regions shown apart. | fixture, 50-sheet package | test_import.py, test_assist.py, test_checkpoint.py, test_vision.py | pass |
-| R11 | Every parts row and tolerance has file, revision, sheet and box. Outside-sheet and other-revision regions refused by the database. Several anchors per record. | fixture pair | tools/score.py 30 of 30 and 16 of 16 traced, test_database_rejects_bad_evidence_and_assembly_loops | pass |
-| R12 | Fresh start serves viewer, API, database and worker. Checks use the real pipeline and fail on a wrong expected value. Architecture documented. | all samples | test_score_fails_on_jpeg_regression, test_change_score_fails_on_a_wrong_label, ARCHITECTURE.md | pending: clean unpack of the final archive is repeated after the viewer redesign |
+| R11 | Every parts row and tolerance has file, revision, sheet and box. Outside-sheet and other-revision regions refused by the database. Several anchors per record. | fixture pair | tools/score.py 34 of 34 and 18 of 18 traced, test_database_rejects_bad_evidence_and_assembly_loops | pass |
+| R12 | Fresh start serves viewer, API, database and worker. Checks use the real pipeline and fail on a wrong expected value. Architecture documented. | all samples | test_score_fails_on_jpeg_regression, test_change_score_fails_on_a_wrong_label, ARCHITECTURE.md | pass: the archive was unpacked into a new folder with spaces in its path, installed with `./scripts/setup` against a separate database, and passed the Python, browser and scorer checks there |
 
 ### Scorer output
 
 `uv run python tools/score.py`, raw results before any correction:
 
 ```
-vector pair: visual 4/4 found, 0 extra · records 6/6 found, 0 extra · region overlap 0.79 · 30/30 rows and callouts traced · 0.9 s
-scan pair: visual 4/4 found, 0 extra · records 6/6 found, 0 extra · region overlap 0.63 · 18/18 rows and callouts traced · 2.8 s
+vector pair: visual 4/4 found, 0 extra · records 6/6 found, 0 extra · region overlap 0.79 · 34/34 rows and callouts traced · 1.3 s
+scan pair: visual 4/4 found, 0 extra · records 6/6 found, 0 extra · region overlap 0.63 · 18/18 rows and callouts traced · 3.3 s
 shifted control: 0 false changes
-peak extraction memory 259 MB
+peak extraction memory 293 MB
 ```
 
 A change counts only with the right type and, for regions, an overlap of at least 0.5 with its label in [labels.json](samples/labels.json). Extra predictions fail the run. Precision and recall are both 1.0 on these two pairs. Two pairs cannot establish accuracy on other drawings.
 
 ### Not run or limited
 
-- Live Gemini requests: skipped in this run. Earlier live results are described above and were not repeated after the queue change.
-- STEP inspection through FreeCAD: not repeated in this run.
+- The two live Gemini tests ran once with the consent dialog, before the last fix to sheet pairing. Queued cloud readings for a whole project were checked with a test provider only.
+- Offline restart: with outside network access blocked and no key, the server was killed while four imports were unread. Every sheet finished after the restart and an earlier correction kept its old and new value. Stopping the server with Ctrl+C during a read uses up one of that sheet's three tries.
 - On scans, GD&T symbols are not read: the frame is located and flagged for the reviewer. Balloons are missed on JPEG scans. A bare single-digit dimension is kept only on a straight dimension line with filled arrowheads or extension lines.
 - `tools/industrial.py` measures recall on selected labels only, not precision.
 - An A0 scan at 300 dpi needs about 16 OCR tiles. Its time against the 270 second sheet limit is unmeasured.
 - Perspective distortion and turns beyond 15 degrees are rejected, not corrected.
 - Peak memory at the 100 megapixel limit is unmeasured.
-- One browser workflow failed once in three full runs and passed alone and in the next two runs. The cause is not established.
+- A browser workflow that failed now and then exposed a viewer fault. Until the server had paired the sheets, the viewer paired them by position and could briefly show the wrong sheet of revision B. A row selected in that moment was lost. The viewer now waits for the pairing, and a workflow with a delayed answer covers it. The full Chrome suite then passed twice in a row.
 
 ## Provenance
 

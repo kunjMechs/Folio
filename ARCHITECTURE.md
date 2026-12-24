@@ -15,7 +15,7 @@ The API and extraction children connect through Psycopg 3. [The schema](app/sche
 | sheets | One page of one file | A page appears once per file. |
 | records | Every extracted or manually added value with its normalized box, raw fields, reviewed fields and version | Kind is title, bom or callout. The box must lie inside the sheet with left before right and top before bottom. |
 | parts | Item, name, numeric quantity, material and part number of each parts row | Parent links live on records. A trigger requires the parent to be a parts row of the same revision and rejects loops. |
-| callouts | Type (dimension, tolerance, gdt, thread, finish, note, balloon) with nominal, upper and lower limits, unit and symbol | Type list. Upper is never below lower. |
+| callouts | Type (dimension, tolerance, gdt, thread, finish, note, balloon) with nominal, upper and lower limits, unit and symbol. A tolerance stores its limits as deviations from the nominal. A MAX or MIN dimension stores the limit itself. | Type list. Upper is never below lower. |
 | anchors | Further source regions of one record, for evidence that is split | A trigger rejects a sheet from another revision. |
 | history | Each correction with old and new values, reviewer, reason, time and the source box at that moment | Reviewer and reason cannot be blank. |
 | jobs, attempts | One extraction job per sheet and one row per try | State list. A lease token guards completion. |

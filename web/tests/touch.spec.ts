@@ -70,7 +70,9 @@ test("review a change and sign a confirmation by touch", async ({ page }) => {
 
   // Every control a finger must hit is at least 24 px in both directions.
   const small = await page
-    .locator("header button, header select, .tab, .acts button, .tools button")
+    .locator(
+      "header button, header select, .tab, .acts button, .tools button, .hints button, .act button",
+    )
     .evaluateAll((els) =>
       els
         .filter((e) => (e as HTMLElement).offsetParent)

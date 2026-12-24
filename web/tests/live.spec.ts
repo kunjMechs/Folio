@@ -22,11 +22,11 @@ test("live Gemini · synthetic crop", async ({ page }) => {
     .first()
     .click();
   await page.getByRole("button", { name: "Correct value" }).click();
-  page.once("dialog", (d) => d.accept());
   const reply = page.waitForResponse((r) => r.url().includes("/api/vision/"), {
     timeout: 130000,
   });
   await page.getByText("Suggest from crop · cloud").click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   expect((await reply).status()).toBe(200);
   await expect(page.getByText(/Unverified · [Ø⌀]12\s*±\s*0.05/)).toBeVisible();
   await page.screenshot({ path: "../.work/vision-preview.png" });
@@ -54,11 +54,11 @@ test("live Gemini · public valve table with explicit opt-in", async ({
     .setInputFiles("../.work/industry/Valve-p106.pdf");
   await page.getByText("Analyze drawings").click();
   await page.getByRole("tab", { name: /^BOM/ }).click();
-  page.once("dialog", (d) => d.accept());
   const reply = page.waitForResponse((r) => r.url().includes("/api/table/"), {
     timeout: 160000,
   });
   await page.getByText("Check table with Gemini").click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const r = await reply;
   expect(r.status()).toBe(200);
   const results = Object.values(await r.json()) as any[];

@@ -16,6 +16,9 @@ const PATHS: Record<string, string> = {
   pencil: "m2 10 .5-2.5L8 2l2 2-5.5 5.5z",
   caret: "M3 4.5l3 3 3-3",
   x: "M3 3l6 6M9 3l-6 6",
+  dots: "M2.5 6h.01M6 6h.01M9.5 6h.01",
+  sun: "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 1v1M6 10v1M1 6h1M10 6h1M2.5 2.5l.7.7M8.8 8.8l.7.7M9.5 2.5l-.7.7M3.2 8.8l-.7.7",
+  moon: "M10 7.3A4.3 4.3 0 1 1 4.7 2a3.4 3.4 0 0 0 5.3 5.3z",
   dot: "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
 };
 export function I({ n }: { n: string }) {
@@ -46,6 +49,7 @@ export const Viewer = forwardRef(function Viewer(
     marks,
     sel,
     onPick,
+    onMenu,
     marking,
     onRegion,
     onZoom,
@@ -156,7 +160,25 @@ export const Viewer = forwardRef(function Viewer(
       setGlide(true);
       setT(live.current.fitted());
     },
-    reveal,
+    reveal: (key: string, zoom?: boolean) => {
+      reveal(key, zoom);
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      // A ring closes on the box as the zoom settles, so the eye lands on it.
+      for (const el of stage.current!.querySelectorAll(".pin.sel"))
+        el.animate(
+          [
+            {
+              boxShadow: "0 0 0 calc(22px*var(--inv)) rgb(11 92 173 / 0)",
+            },
+            {
+              boxShadow: "0 0 0 calc(12px*var(--inv)) rgb(11 92 173 / .4)",
+              offset: 0.4,
+            },
+            { boxShadow: "0 0 0 0 rgb(11 92 173 / .4)" },
+          ],
+          { delay: 120, duration: 480 },
+        );
+    },
   }));
   useEffect(() => {
     if (sel) reveal(sel);
@@ -261,6 +283,7 @@ export const Viewer = forwardRef(function Viewer(
           }
           style={place(r)}
           onClick={() => onPick(m.key)}
+          onContextMenu={(e) => onMenu(e, m.key)}
         >
           <span className="tag">
             {m.tag}
@@ -314,8 +337,10 @@ export const Viewer = forwardRef(function Viewer(
         <div
           className={"vp" + (marking ? " marking" : "")}
           ref={index ? undefined : vp}
+          onContextMenu={(e) => onMenu(e, null)}
           onPointerDown={(e) => {
-            if (marking || e.button !== 0) return;
+            // On macOS a Ctrl-click opens the menu, so it must not start a drag.
+            if (marking || e.button !== 0 || e.ctrlKey) return;
             const p = fingers.current;
             p.set(e.pointerId, [e.clientX, e.clientY]);
             drag.current = p.size === 1 ? [e.clientX, e.clientY, 0] : null;
@@ -405,7 +430,7 @@ export const Viewer = forwardRef(function Viewer(
               <div
                 className="region-pick"
                 onPointerDown={(e) => {
-                  if (!e.isPrimary || e.button !== 0) return;
+                  if (!e.isPrimary || e.button !== 0 || e.ctrlKey) return;
                   e.currentTarget.setPointerCapture(e.pointerId);
                   start.current = position(e);
                 }}

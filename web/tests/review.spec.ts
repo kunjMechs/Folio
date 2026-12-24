@@ -468,3 +468,324 @@ test("pinch with two fingers to zoom between them", async ({ browser }) => {
   expect((after.y - y) / (before.y - y)).toBeCloseTo(3, 1);
   await context.close();
 });
+test("selected buttons stay blue under the pointer", async ({ page }) => {
+  await page.goto("/");
+  for (const name of ["Split", "Boxes"]) {
+    const button = page.getByRole("button", { name, exact: true });
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await button.hover();
+    await expect(button).toHaveCSS("background-color", "rgb(8, 74, 140)");
+    await expect(button).toHaveCSS("color", "rgb(255, 255, 255)");
+  }
+});
+test("ask before sending to the cloud in the app's own dialog", async ({
+  page,
+}) => {
+  await page.route("**/api/health", (route) =>
+    route.fulfill({ json: { ocr: true, jobs: {}, vision_configured: true } }),
+  );
+  // Stub every cloud route so the test never reaches Gemini.
+  const sent: string[] = [];
+  await page.route(/\/assist$|\/api\/vision\//, (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ json: { state: "done", text: "6" } });
+  });
+  let native = 0;
+  page.on("dialog", (d) => {
+    native++;
+    return d.dismiss();
+  });
+  await openExample(page);
+  const box = page.getByLabel("Cloud readings for regions that need review");
+  const dialog = page.getByRole("dialog", { name: "Send to Gemini" });
+  await box.click();
+  await expect(dialog).toContainText("crops of uncertain regions");
+  await page.screenshot({ path: "../.work/cloud-dialog.png" });
+  await button(page, "Cancel").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(box).toBeFocused();
+  await box.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+  await box.click();
+  await button(page, "Send").click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => sent.length).toBe(1);
+  await tab(page, "BOM").click();
+  await row(page, "Socket cap screw").click();
+  await button(page, "Correct value").click();
+  await button(page, "Suggest from crop · cloud").click();
+  await expect(dialog).toContainText("only the selected region");
+  await button(page, "Send").click();
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(page.getByText(/Unverified · 6/)).toBeVisible();
+  expect(native).toBe(0);
+});
+test("review and correct with the mouse only", async ({ page }) => {
+  await openExample(page);
+  await expect(button(page, "Evidence")).toBeDisabled();
+  await expect(button(page, "Correct")).toBeDisabled();
+  await expect(button(page, "Clear selection")).toBeDisabled();
+  await button(page, "Next row").click();
+  await expect(page.locator("tr.sel")).toContainText("Removed");
+  await button(page, "Next row").click();
+  await expect(page.locator("tr.sel")).toContainText("Moved");
+  await button(page, "Previous row").click();
+  await expect(page.locator("tr.sel")).toContainText("Removed");
+  await button(page, "Evidence").click();
+  await expect(page.locator(".zoomv")).not.toHaveText("100%");
+  await tab(page, "BOM").click();
+  await row(page, "Socket cap screw").click();
+  await button(page, "Correct").click();
+  await expect(button(page, "Save correction")).toBeVisible();
+  await button(page, "Cancel edit").click();
+  await expect(button(page, "Save correction")).toHaveCount(0);
+  await page.screenshot({ path: "../.work/mouse-controls.png" });
+  await button(page, "Clear selection").click();
+  await expect(page.locator("tr.sel")).toHaveCount(0);
+  // The buttons stay inside the window at tablet width.
+  await page.setViewportSize({ width: 900, height: 800 });
+  const box = (await button(page, "Clear selection").boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(900);
+  await page.screenshot({ path: "../.work/mouse-controls-900.png" });
+});
+test("keep a dialog opened before the projects load", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/projects", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/");
+  await button(page, "Import").click();
+  release();
+  await expect(page.locator("tr.row").first()).toBeAttached({ timeout: 10000 });
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+test("right-click and the actions column reach every row action", async ({
+  page,
+}) => {
+  const menu = page.getByRole("menu");
+  const item = (name: string) =>
+    menu.getByRole("menuitem", { name, exact: true });
+  await openExample(page);
+  // A geometry row has evidence but no value to correct.
+  await row(page, /DetectedMoved/).click({ button: "right" });
+  await expect(page.locator("tr.sel")).toContainText("Moved");
+  await expect(item("Correct value")).toBeDisabled();
+  await item("Show evidence").click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".zoomv")).not.toHaveText("100%");
+  // Empty drawing space.
+  await page
+    .locator(".vp")
+    .first()
+    .click({ button: "right", position: { x: 5, y: 5 } });
+  await page.screenshot({ path: "../.work/menu-sheet.png" });
+  await item("Fit drawing").click();
+  await expect(page.locator(".zoomv")).toHaveText("100%");
+  // A box on the drawing.
+  await page
+    .getByRole("button", { name: /Locate 3 .* on B/ })
+    .click({ button: "right" });
+  await expect(page.locator("tr.sel")).toContainText("upper middle");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator("tr.sel")).toHaveCount(1);
+  // The actions column.
+  await tab(page, "BOM").click();
+  await row(page, "Dowel pin")
+    .getByRole("button", { name: /^Actions for/ })
+    .click();
+  const box = (await menu.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(1440);
+  expect(box.y + box.height).toBeLessThanOrEqual(900);
+  await page.screenshot({ path: "../.work/menu-row.png" });
+  await item("Correct value").click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
+    "Dowel pin",
+  );
+  await page.getByLabel("Reason", { exact: true }).fill("Draft");
+  // The pencil on another row starts that row's form, without the old draft.
+  await row(page, "Locator assembly")
+    .getByRole("button", { name: /^Correct / })
+    .click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
+    "Locator assembly",
+  );
+  await expect(page.getByLabel("Reason", { exact: true })).toHaveValue("");
+  await button(page, "Cancel").click();
+  await row(page, "Dowel pin").click({ button: "right" });
+  await item("Add source region").click();
+  await expect(page.locator(".region-pick")).toHaveCount(1);
+  await page.locator(".vp").last().click({ button: "right" });
+  await item("Cancel drawing").click();
+  await expect(page.locator(".region-pick")).toHaveCount(0);
+});
+test("motion marks saves and evidence, and respects reduced motion", async ({
+  page,
+}) => {
+  await openExample(page);
+  // Record what runs, because the effects are over within a second.
+  await page.evaluate(() => {
+    const seen = ((window as any).seen = [] as string[]);
+    const on = (e: any) =>
+      seen.push((e.animationName || e.propertyName) + " " + e.target.className);
+    document.addEventListener("animationstart", on);
+    document.addEventListener("transitionrun", on);
+  });
+  const seen = () => page.evaluate(() => (window as any).seen.join("\n"));
+  await tab(page, "BOM").click();
+  await row(page, "Dowel pin").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Show evidence" }).click();
+  expect(
+    await page.locator(".pin.sel").evaluate((e) => e.getAnimations().length),
+  ).toBeGreaterThan(0);
+  await correct(page, { Qty: "3", Reviewer: "R. Mehta", Reason: "Checked" });
+  await expect.poll(seen).toContain("saved ");
+  expect(await seen()).toContain("transform menu");
+  await expect(page.locator("tr.saved")).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => ((window as any).seen.length = 0));
+  await button(page, "Import").click();
+  await expect.poll(seen).toContain("opacity shade");
+  expect(await seen()).not.toContain("transform");
+});
+
+test("correct a second change of the same record while its form is open", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await importFiles(page, "Two changes", "Fixture-A.pdf", "Fixture-B.pdf");
+  await expect(page.getByLabel("Projects", { exact: true })).toHaveValue(
+    "Two changes",
+  );
+  await expect(tab(page, "Changes")).toContainText("10", { timeout: 15000 });
+  await row(page, "Socket cap screw").click();
+  await correct(page, {
+    Material: "Brass",
+    Reviewer: "R. Mehta",
+    Reason: "Printed on the sheet",
+  });
+  await expect(tab(page, "Changes")).toContainText("11");
+  const screws = row(page, "Socket cap screw");
+  await expect(screws).toHaveCount(2);
+  for (const n of [0, 1]) {
+    await screws
+      .nth(n)
+      .getByRole("button", { name: /^Correct / })
+      .click();
+    await expect(screws.nth(n)).toHaveAttribute("aria-selected", "true");
+    await expect(button(page, "Save correction")).toBeVisible();
+  }
+});
+
+test("name limits, retries and unread sheets as they are", async ({ page }) => {
+  await page.goto("/");
+  await importFiles(page, "Reading states", "Fixture-A.pdf", "Fixture-B.pdf");
+  await expect(page.getByLabel("Projects", { exact: true })).toHaveValue(
+    "Reading states",
+  );
+  await expect(tab(page, "Changes")).toContainText("10", { timeout: 15000 });
+  let state: Record<string, any> = {};
+  await page.route(/\/api\/projects\/Reading%20states$/, async (route) => {
+    const response = await route.fetch(),
+      data = await response.json();
+    for (const s of data.sheets) {
+      Object.assign(s, state);
+      for (const r of s.records)
+        if (r.fields.text === "Ø12 ±0.05")
+          r.detail = { ...r.detail, upper: -0.1, lower: -0.2 };
+        else if (r.fields.text === "120")
+          r.detail = { ...r.detail, upper: 120, lower: null };
+    }
+    await route.fulfill({ response, json: data });
+  });
+  const limits = page.locator("dt", { hasText: "Limits" }).locator("+ dd");
+  await page.reload();
+  await expect(tab(page, "Changes")).toContainText("10");
+  await tab(page, "Fields").click();
+  await row(page, "Ø12 ±0.05").click();
+  await expect(limits).toHaveText("Ø 12 -0.1 -0.2");
+  await row(page, /120/).filter({ hasText: "dimension" }).first().click();
+  await expect(limits).toHaveText(/^max 120/);
+
+  // The second try is running, so it is attempt 2 and nothing is counting down.
+  state = { state: "running", attempt: 2, retry_in: 0 };
+  await page.reload();
+  await expect(page.locator(".status .warn")).toContainText(
+    "is being read, attempt 2 of 3",
+  );
+  await expect(button(page, "Export report")).toBeDisabled();
+  await page.locator("#gridwrap").focus();
+  await page.keyboard.press("e");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  state = { state: "queued", attempt: 1, retry_in: 4 };
+  await expect(page.locator(".status .warn")).toContainText(
+    "retrying in 4 s, attempt 2 of 3",
+  );
+
+  state = { state: "failed", attempt: 3, retry_in: 0, error: "Stopped" };
+  await page.reload();
+  await expect(page.locator(".notice").first()).toContainText(
+    "could not be read after 3 attempts",
+  );
+  await tab(page, "Fields").click();
+  await expect(page.locator("#gridwrap")).toContainText("could not be read");
+  await expect(page.locator("#gridwrap")).not.toContainText("being read");
+});
+
+test("never show a guessed sheet pair while the server pairs sheets", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await importFiles(page, "Slow pairing", "Fixture-A.pdf", "Fixture-B.pdf");
+  await expect(page.getByLabel("Projects", { exact: true })).toHaveValue(
+    "Slow pairing",
+  );
+  await expect(tab(page, "Changes")).toContainText("10", { timeout: 15000 });
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/changes", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  await tab(page, "Fields").click();
+  await expect(page.locator(".status")).toContainText("4 of 4 sheets read");
+  // Sheet 01 is page 2 of B. Pairing by position would list page 1 here.
+  await expect(page.locator("tr.row")).toHaveCount(0);
+  await expect(tab(page, "Changes")).toBeVisible();
+  release();
+  await row(page, "FP-120").first().click();
+  await expect(page.getByLabel("Properties")).toContainText(
+    "Fixture-B.pdf · page 2",
+  );
+  // Without an answer the drawings stay reachable, paired by position.
+  await page.unroute("**/changes");
+  await page.route("**/changes", (route) => route.fulfill({ status: 500 }));
+  await page.reload();
+  await expect(page.locator(".world")).toHaveCount(2);
+});
+
+test("switch between light and dark and keep the choice", async ({ page }) => {
+  await page.goto("/");
+  const root = page.locator("html"),
+    paper = page.locator(".sheet").first();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await button(page, "Switch to dark theme").click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(38, 44, 52)",
+  );
+  // The drawing is evidence and stays as printed.
+  await expect(paper).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await button(page, "Switch to light theme").click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(button(page, "Switch to dark theme")).toBeVisible();
+});
