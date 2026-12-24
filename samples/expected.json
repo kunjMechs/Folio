@@ -1,1 +1,20 @@
-{"A":{"qty":"4","material":"Aluminum","tolerance":"Ø12 ±0.10","sheet":1,"author":"M. Rao","part":"FP-120","date":"2026-05-02"},"B":{"qty":"6","material":"Steel","tolerance":"Ø12 ±0.05","sheet":2,"author":"M. Rao","part":"FP-120","date":"2026-05-12"}}
+{
+    "A": {
+        "qty": "4",
+        "material": "Aluminum",
+        "tolerance": "Ø12 ±0.10",
+        "sheet": 1,
+        "author": "M. Rao",
+        "part": "FP-120",
+        "date": "2026-05-02"
+    },
+    "B": {
+        "qty": "6",
+        "material": "Steel",
+        "tolerance": "Ø12 ±0.05",
+        "sheet": 2,
+        "author": "M. Rao",
+        "part": "FP-120",
+        "date": "2026-05-12"
+    }
+}

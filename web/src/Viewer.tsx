@@ -1,23 +1,221 @@
-import { useEffect, useState, useRef } from "react";
-import { Minus, Plus, Scan, Sun, Moon, Blend, Eye, EyeOff } from "lucide-react";
-export function Viewer({
-  a,
-  b,
-  mode,
-  offset = [0, 0],
-  marks,
-  indices,
-  blue,
-  setBlue,
-  selected,
-  onPick,
-  marking,
-  onRegion,
-}: any) {
-  const [opacity, setOpacity] = useState(34);
-  const [adjusting, setAdjusting] = useState(false);
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+const PATHS: Record<string, string> = {
+  arrow: "M2 6h8M7 3l3 3-3 3",
+  minus: "M2.5 6h7",
+  plus: "M2.5 6h7M6 2.5v7",
+  check: "M2 6.5 4.5 9 10 3.5",
+  flag: "M3 11V2h6L7.5 4.5 9 7H3",
+  pencil: "m2 10 .5-2.5L8 2l2 2-5.5 5.5z",
+  caret: "M3 4.5l3 3 3-3",
+  x: "M3 3l6 6M9 3l-6 6",
+  dot: "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+};
+export function I({ n }: { n: string }) {
+  return (
+    <svg className="i" viewBox="0 0 12 12" aria-hidden="true">
+      <path d={PATHS[n]} />
+    </svg>
+  );
+}
+
+const W = 1200;
+const same = (p: number[], q: number[]) =>
+  p.every((v, i) => Math.abs(v - q[i]) < 1e-6);
+const place = (r: number[]) => ({
+  left: r[0] * 100 + "%",
+  top: r[1] * 100 + "%",
+  width: (r[2] - r[0]) * 100 + "%",
+  height: (r[3] - r[1]) * 100 + "%",
+});
+
+export const Viewer = forwardRef(function Viewer(
+  {
+    a,
+    b,
+    solo,
+    view,
+    diff,
+    marks,
+    sel,
+    onPick,
+    marking,
+    onRegion,
+    onZoom,
+    onCursor,
+    children,
+  }: any,
+  ref,
+) {
+  const base = view === "a" ? a : b || a;
+  const H = Math.round((W * base.h) / base.w);
+  const stage = useRef<HTMLElement>(null),
+    vp = useRef<HTMLDivElement>(null),
+    drag = useRef<number[] | null>(null),
+    start = useRef<number[] | null>(null),
+    atFit = useRef(true);
+  const [[vw, vh], setSize] = useState([0, 0]);
+  const [t, setT] = useState({ x: 0, y: 0, k: 1 });
+  const [glide, setGlide] = useState(false);
   const [region, setRegion] = useState<number[]>([]);
-  const start = useRef<number[] | null>(null);
+  const fitK = vw ? Math.min(vw / W, vh / H) * 0.94 : 1;
+  const fitted = () => ({
+    k: fitK,
+    x: (vw - W * fitK) / 2,
+    y: (vh - H * fitK) / 2,
+  });
+  // Event listeners and the imperative handle read the latest geometry from here.
+  const live = useRef<any>(null);
+  live.current = { fitK, vw, vh, H, marks, view, fitted };
+
+  useEffect(() => {
+    const obs = new ResizeObserver(([r]) =>
+      setSize([r.contentRect.width, r.contentRect.height]),
+    );
+    obs.observe(vp.current!);
+    return () => obs.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (atFit.current && vw) setT(fitted());
+  }, [vw, vh, H]);
+  useEffect(() => {
+    atFit.current = true;
+    setGlide(false);
+    if (vw) setT(fitted());
+    start.current = null;
+    setRegion([]);
+  }, [a?.id, b?.id]);
+  useEffect(() => {
+    start.current = null;
+    setRegion([]);
+  }, [marking]);
+  useEffect(() => onZoom(Math.round((t.k / fitK) * 100)), [t.k, fitK]);
+
+  function zoomAt(f: number, px: number, py: number, smooth = false) {
+    atFit.current = false;
+    setGlide(smooth);
+    setT((t) => {
+      const fk = live.current.fitK;
+      const k = Math.min(fk * 16, Math.max(fk * 0.5, t.k * f));
+      return {
+        k,
+        x: px - ((px - t.x) * k) / t.k,
+        y: py - ((py - t.y) * k) / t.k,
+      };
+    });
+  }
+  function reveal(key: string, zoom = false) {
+    const { marks, view, fitK, vw, vh, H } = live.current;
+    const m = marks.find((m: any) => m.key === key);
+    const box =
+      m && (view === "a" ? m.a : view === "b" ? m.b : m.a || m.b || null);
+    if (!box || !vw) return;
+    setGlide(true);
+    setT((t) => {
+      const k = zoom ? Math.max(t.k, fitK * 2.5) : t.k;
+      const l = t.x + box[0] * W * k,
+        top = t.y + box[1] * H * k,
+        r = t.x + box[2] * W * k,
+        bot = t.y + box[3] * H * k,
+        m = 24;
+      if (!zoom && l >= m && top >= m && r <= vw - m && bot <= vh - m) return t;
+      atFit.current = false;
+      return {
+        k,
+        x: vw / 2 - ((box[0] + box[2]) / 2) * W * k,
+        y: vh / 2 - ((box[1] + box[3]) / 2) * H * k,
+      };
+    });
+  }
+  useImperativeHandle(ref, () => ({
+    zoom: (f: number) =>
+      zoomAt(f, live.current.vw / 2, live.current.vh / 2, true),
+    fit: () => {
+      atFit.current = true;
+      setGlide(true);
+      setT(live.current.fitted());
+    },
+    reveal,
+  }));
+  useEffect(() => {
+    if (sel) reveal(sel);
+  }, [sel, view]);
+  useEffect(() => {
+    const el = stage.current!;
+    const wheel = (e: WheelEvent) => {
+      const v = (e.target as HTMLElement).closest(".vp");
+      if (!v) return;
+      e.preventDefault();
+      const r = v.getBoundingClientRect();
+      zoomAt(
+        Math.exp(-e.deltaY * 0.0015),
+        e.clientX - r.left,
+        e.clientY - r.top,
+      );
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  // Compare reports how B maps onto A. Draw A in B's frame with the inverse, so
+  // shifted, turned or resized scans coincide and A's pins follow A's ink.
+  let frameA: string | undefined;
+  if (view === "overlay" && diff) {
+    const m = diff.transform || [
+        [1, 0],
+        [0, 1],
+      ],
+      [ox, oy] = diff.offset || [0, 0];
+    const det = m[0][0] * m[1][1] - m[1][0] * m[0][1] || 1;
+    const ia = m[1][1] / det,
+      ic = -m[0][1] / det,
+      ib = -m[1][0] / det,
+      id = m[0][0] / det,
+      e = -ox * W,
+      f = -oy * H;
+    frameA = `matrix(${ia},${ib},${ic},${id},${-(ia * e + ic * f)},${-(ib * e + id * f)})`;
+  }
+
+  function tiles(s: any, Hs: number) {
+    const px = W * t.k * Math.min(2, window.devicePixelRatio || 1);
+    if (px <= 1700 || !vw) return null;
+    const z = Math.min(6, Math.ceil(Math.log2(px / 768))),
+      n = 2 ** z,
+      out = [];
+    // One spare tile each way covers A's shifted frame in the overlay.
+    for (
+      let i = Math.max(0, Math.floor((-t.x / (W * t.k)) * n) - 1);
+      i < Math.min(n, Math.ceil(((vw - t.x) / (W * t.k)) * n) + 1);
+      i++
+    )
+      for (
+        let j = Math.max(0, Math.floor((-t.y / (Hs * t.k)) * n) - 1);
+        j < Math.min(n, Math.ceil(((vh - t.y) / (Hs * t.k)) * n) + 1);
+        j++
+      )
+        out.push(
+          <img
+            key={[s.id, z, i, j].join("-")}
+            className="tile"
+            style={{
+              left: (i * 100) / n + "%",
+              top: (j * 100) / n + "%",
+              width: 100 / n + "%",
+              height: 100 / n + "%",
+            }}
+            src={"/api/tiles/" + [s.id, z, i, j].join("/")}
+            alt=""
+          />,
+        );
+    return out;
+  }
   function position(e: React.PointerEvent<HTMLDivElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
     const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -28,327 +226,190 @@ export function Viewer({
   }
   function rectangle(e: React.PointerEvent<HTMLDivElement>) {
     const [x, y] = position(e),
-      [l, t] = start.current!;
-    return [Math.min(x, l), Math.min(y, t), Math.max(x, l), Math.max(y, t)];
+      [l, top] = start.current!;
+    return [Math.min(x, l), Math.min(y, top), Math.max(x, l), Math.max(y, top)];
   }
-  useEffect(() => {
-    start.current = null;
-    setRegion([]);
-  }, [marking, a?.id, b?.id]);
-  const el = useRef<HTMLDivElement>(null),
-    drag = useRef<any>(null);
-  const [[W, H], size] = useState([800, 600]),
-    [[z, u, v], move] = useState([1, 0, 0]),
-    [visible, show] = useState(true);
-  useEffect(() => {
-    const obs = new ResizeObserver(([r]) =>
-      size([r.contentRect.width, r.contentRect.height]),
-    );
-    obs.observe(el.current!);
-    return () => obs.disconnect();
-  }, []);
-  const split = mode === "Split",
-    stack = split && W < 580 && H > W * 0.92,
-    wide = split && !stack ? W / 2 : W,
-    height = stack ? H / 2 : H;
-  useEffect(() => {
-    move([1, 0, 0]);
-    setAdjusting(false);
-  }, [a?.id, b?.id, mode]);
-  useEffect(() => setOpacity(34), [a?.id, b?.id]);
-  useEffect(() => {
-    if (!selected) {
-      move([1, 0, 0]);
-      return;
-    }
-    const box =
-      mode === "A"
-        ? selected.a
-        : selected.b ||
-          (mode === "Overlay"
-            ? selected.a?.map((v: number, i: number) => v + offset[i % 2])
-            : selected.a);
-    if (box) {
-      move([1.8, 0.5 - (box[0] + box[2]) / 2, 0.5 - (box[1] + box[3]) / 2]);
-      show(true);
-    }
-  }, [selected, mode]);
-  function zoom(k: number) {
-    move([Math.min(16, Math.max(0.5, z * k)), u, v]);
-  }
-  function pane(s: any, key: string) {
-    if (!s) return null;
-    const compact = W < 580 || split;
-    const shift = stack ? 4 : compact ? 16 : 10;
-    const w =
-        Math.max(
-          40,
-          Math.min(
-            wide - (wide < 560 ? 22 : 58),
-            ((height - (stack ? 54 : compact ? 62 : 116)) * s.w) / s.h,
-          ),
-        ) * z,
-      h = (w * s.h) / s.w;
-    const x = (wide - w) / 2 + u * w,
-      y = (height - h) / 2 + v * h - shift;
-    const level = Math.min(
-        6,
-        Math.ceil(Math.log2(Math.max(1, (Math.max(w, h) * 1.4) / 768))),
-      ),
-      n = 2 ** level;
-    const tiles = [];
-    for (
-      let i = Math.max(0, Math.floor((-x / w) * n));
-      i < Math.min(n, Math.ceil(((wide - x) / w) * n));
-      i++
-    )
-      for (
-        let j = Math.max(0, Math.floor((-y / h) * n));
-        j < Math.min(n, Math.ceil(((height - y) / h) * n));
-        j++
-      )
-        tiles.push(
-          <img
-            key={s.id + "-" + level + "-" + i + "-" + j}
-            style={{
-              left: (i * 100) / n + "%",
-              top: (j * 100) / n + "%",
-              width: 100 / n + "%",
-              height: 100 / n + "%",
-            }}
-            src={"/api/tiles/" + [s.id, level, i, j].join("/")}
-            alt=""
-          />,
-        );
-    return (
-      <div
-        className="pane"
-        key={key}
-        onPointerDown={(e) => {
-          if (
-            marking ||
-            !e.isPrimary ||
-            e.button !== 0 ||
-            (e.target as HTMLElement).closest("button")
-          )
-            return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = [e.clientX, e.clientY, u, v];
-        }}
-        onPointerMove={(e) => {
-          if (!e.isPrimary || !drag.current) return;
-          const [l, t, dx, dy] = drag.current;
-          const clamp = (n: number) => Math.max(-0.5, Math.min(0.5, n));
-          move([
-            z,
-            clamp(dx + (e.clientX - l) / w),
-            clamp(dy + (e.clientY - t) / h),
-          ]);
-        }}
-        onLostPointerCapture={() => (drag.current = null)}
-        onWheel={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const next = Math.min(
-            16,
-            Math.max(0.5, z * Math.exp(-e.deltaY * 0.002)),
-          );
-          const limit = (value: number) => Math.max(-0.5, Math.min(0.5, value));
-          // Preserve the source point under the cursor while scaling about the center.
-          move([
-            next,
-            limit(
-              u + ((e.clientX - rect.left - wide / 2) / w) * (z / next - 1),
-            ),
-            limit(
-              v +
-                ((e.clientY - rect.top - height / 2 + shift) / h) *
-                  (z / next - 1),
-            ),
-          ]);
-        }}
-      >
-        <div
-          className={"paper" + (w < 540 ? " dense" : "")}
-          style={{ width: w, height: h, left: x, top: y }}
+  function pins(side: "a" | "b") {
+    return marks.map((m: any) => {
+      const r = m[side];
+      if (!r || (view === "overlay" && side === "a" && m.b && same(r, m.b)))
+        return null;
+      return (
+        <button
+          key={side + m.key}
+          className={
+            "pin" + (m.review ? " review" : "") + (sel === m.key ? " sel" : "")
+          }
+          tabIndex={-1}
+          title={m.label}
+          aria-label={
+            "Locate " + m.label + (solo ? "" : " on " + side.toUpperCase())
+          }
+          style={place(r)}
+          onClick={() => onPick(m.key)}
         >
-          <div className="print">
-            <img
-              src={"/api/image/" + s.id + "?width=1200"}
-              alt={"Drawing " + key}
-            />
-            {tiles}
-            {mode === "Overlay" && a && (
-              <img
-                style={{
-                  transform:
-                    "translate(" +
-                    offset[0] * 100 +
-                    "%," +
-                    offset[1] * 100 +
-                    "%)",
-                  opacity: opacity / 100,
-                  mixBlendMode: "multiply",
-                }}
-                src={"/api/image/" + a.id}
-                alt="Earlier revision"
-              />
-            )}
-          </div>
-          {marking && (
-            <div
-              className="region-pick"
-              onPointerDown={(e) => {
-                if (!e.isPrimary || e.button !== 0) return;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                start.current = position(e);
-              }}
-              onPointerMove={(e) => {
-                if (e.isPrimary && start.current) setRegion(rectangle(e));
-              }}
-              onPointerCancel={() => {
-                start.current = null;
-                setRegion([]);
-              }}
-              onPointerUp={(e) => {
-                if (!e.isPrimary || !start.current) return;
-                const box = rectangle(e);
-                start.current = null;
-                setRegion([]);
-                if ((box[2] - box[0]) * w >= 4 && (box[3] - box[1]) * h >= 4)
-                  onRegion(box);
-              }}
-            >
-              {region.length === 4 && (
-                <span
-                  style={{
-                    left: region[0] * 100 + "%",
-                    top: region[1] * 100 + "%",
-                    width: (region[2] - region[0]) * 100 + "%",
-                    height: (region[3] - region[1]) * 100 + "%",
-                  }}
-                />
+          <span className="tag">
+            {m.tag}
+            {m.review && <span aria-hidden="true"> ?</span>}
+          </span>
+          <i className="h tl" />
+          <i className="h tr" />
+          <i className="h bl" />
+          <i className="h br" />
+        </button>
+      );
+    });
+  }
+  function ink(s: any, side: "a" | "b", Hs: number) {
+    return (
+      <div className={"ink " + side} key={side}>
+        <img
+          src={"/api/image/" + s.id + "?width=1600"}
+          alt={"Revision " + side.toUpperCase() + " drawing"}
+          draggable={false}
+        />
+        {tiles(s, Hs)}
+      </div>
+    );
+  }
+  function pane(sides: ("a" | "b")[], index: number) {
+    const sheet = sides.length > 1 ? base : sides[0] === "a" ? a : b;
+    const Hs = Math.round((W * sheet.h) / sheet.w);
+    const last = sides[sides.length - 1];
+    // Sheets of different proportions stay centred against each other in split view.
+    const dy = ((H - Hs) / 2) * t.k;
+    return (
+      <div className="pane" key={index}>
+        <div className="plab">
+          {sides.length > 1 ? (
+            <>
+              <b>Overlay</b> · <i className="sw a" /> A only ·{" "}
+              <i className="sw b" /> B only · <i className="sw" /> unchanged
+            </>
+          ) : (
+            <>
+              {!solo && (
+                <>
+                  <b>{sides[0].toUpperCase()}</b> ·{" "}
+                </>
+              )}
+              {sheet.source_name} · page {sheet.page + 1}
+            </>
+          )}
+        </div>
+        <div
+          className={"vp" + (marking ? " marking" : "")}
+          ref={index ? undefined : vp}
+          onPointerDown={(e) => {
+            if (marking || !e.isPrimary || e.button !== 0) return;
+            drag.current = [e.clientX, e.clientY, 0];
+          }}
+          onPointerMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect(),
+              x = (e.clientX - r.left - t.x) / t.k / W,
+              y = (e.clientY - r.top - t.y - dy) / t.k / Hs;
+            onCursor(
+              x < 0 || x > 1 || y < 0 || y > 1
+                ? "off sheet"
+                : "x " + x.toFixed(3) + "  y " + y.toFixed(3),
+            );
+            if (!drag.current) return;
+            const [px, py, moving] = drag.current;
+            // A drag may start on a box. Capture only once it moves, so a plain click still selects.
+            if (!moving) {
+              if (Math.hypot(e.clientX - px, e.clientY - py) < 4) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }
+            drag.current = [e.clientX, e.clientY, 1];
+            atFit.current = false;
+            setGlide(false);
+            setT((t) => ({
+              ...t,
+              x: t.x + e.clientX - px,
+              y: t.y + e.clientY - py,
+            }));
+          }}
+          onPointerUp={() => (drag.current = null)}
+          onLostPointerCapture={() => (drag.current = null)}
+        >
+          <div
+            className={"world" + (glide ? " glide" : "")}
+            style={
+              {
+                width: W,
+                height: Hs,
+                transform: `translate(${t.x}px,${t.y + dy}px) scale(${t.k})`,
+                "--inv": 1 / t.k,
+              } as any
+            }
+          >
+            <div className="sheet">
+              {sides.map((side) =>
+                side === "a" && frameA ? (
+                  <div className="frame" key="fa" style={{ transform: frameA }}>
+                    {ink(a, "a", Hs)}
+                  </div>
+                ) : (
+                  ink(side === "a" ? a : b, side, Hs)
+                ),
               )}
             </div>
-          )}
-          {visible &&
-            !marking &&
-            marks.map((m: any) => {
-              const i = indices.get(m);
-              const r =
-                m[key] ||
-                (mode === "Overlay" && m.a
-                  ? m.a.map((n: number, i: number) => n + offset[i % 2])
-                  : null);
-              if (!r) return null;
-              return (
-                <button
-                  key={i}
-                  className={
-                    "mark " + (selected === m ? "chosen " : "") + (m.type || "")
-                  }
-                  title={m.label}
-                  aria-label={
-                    "Locate " +
-                    (m.type ? i + 1 + " · " : "") +
-                    m.label +
-                    " on " +
-                    key.toUpperCase()
-                  }
-                  onClick={() => onPick(m)}
-                  style={{
-                    left: r[0] * 100 + "%",
-                    top: r[1] * 100 + "%",
-                    width: (r[2] - r[0]) * 100 + "%",
-                    height: (r[3] - r[1]) * 100 + "%",
-                  }}
-                >
-                  {m.type && (
-                    <b className={m.field ? "fieldpin" : ""}>{i + 1}</b>
-                  )}
-                </button>
-              );
-            })}
+            {!marking &&
+              sides.map((side) =>
+                side === "a" && frameA ? (
+                  <div className="frame" key="pa" style={{ transform: frameA }}>
+                    {pins("a")}
+                  </div>
+                ) : (
+                  pins(side)
+                ),
+              )}
+            {marking && last === (b ? "b" : "a") && (
+              <div
+                className="region-pick"
+                onPointerDown={(e) => {
+                  if (!e.isPrimary || e.button !== 0) return;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  start.current = position(e);
+                }}
+                onPointerMove={(e) => {
+                  if (e.isPrimary && start.current) setRegion(rectangle(e));
+                }}
+                onPointerCancel={() => {
+                  start.current = null;
+                  setRegion([]);
+                }}
+                onPointerUp={(e) => {
+                  if (!e.isPrimary || !start.current) return;
+                  const box = rectangle(e);
+                  start.current = null;
+                  setRegion([]);
+                  if (
+                    (box[2] - box[0]) * W * t.k >= 4 &&
+                    (box[3] - box[1]) * Hs * t.k >= 4
+                  )
+                    onRegion(box);
+                }}
+              >
+                {region.length === 4 && <span style={place(region)} />}
+              </div>
+            )}
+          </div>
         </div>
-        {split && <span className="tag">Revision {key.toUpperCase()}</span>}
       </div>
     );
   }
   return (
-    <div
-      className={"stage" + (blue ? " blueprint" : "") + (stack ? " stack" : "")}
-      ref={el}
+    <section
+      className="stage"
+      data-view={view}
+      ref={stage}
+      aria-label="Drawing"
     >
-      {visible && !split && marks.some((m: any) => m.type) && (
-        <div className="legend">
-          {["Added", "Removed", "Moved", "Changed"]
-            .filter((t) => marks.some((m: any) => m.type === t))
-            .map((t) => (
-              <span key={t} className={t}>
-                <i />
-                {t}
-              </span>
-            ))}
-        </div>
-      )}
-      {mode === "Overlay" && (
-        <div className={"opacity" + (adjusting ? " adjusting" : "")}>
-          <button
-            type="button"
-            className="icon"
-            title="Adjust overlay"
-            aria-expanded={adjusting}
-            onClick={() => setAdjusting(!adjusting)}
-          >
-            <Blend />
-          </button>
-          <label>
-            A opacity{" "}
-            <input
-              type="range"
-              aria-label="Revision A opacity"
-              min="0"
-              max="100"
-              value={opacity}
-              onChange={(e) => setOpacity(+e.target.value)}
-            />
-            <span>{opacity}%</span>
-          </label>
-        </div>
-      )}
-      {(split || mode === "A") && pane(a, "a")}
-      {mode !== "A" && pane(b, "b")}
-      <div className="zoom">
-        <button aria-label="Zoom out" onClick={() => zoom(0.8)}>
-          <Minus />
-        </button>
-        <span>{Math.round(100 * z)}%</span>
-        <button aria-label="Zoom in" onClick={() => zoom(1.25)}>
-          <Plus />
-        </button>
-        <button
-          aria-label="Fit drawing"
-          title="Fit drawing"
-          onClick={() => move([1, 0, 0])}
-        >
-          <Scan />
-        </button>
-        <button
-          title="Toggle highlights"
-          aria-pressed={visible}
-          onClick={() => show(!visible)}
-        >
-          {visible ? <Eye /> : <EyeOff />}
-        </button>
-      </div>
-      <button
-        className="theme"
-        title={blue ? "Paper view" : "Blueprint view"}
-        aria-label={blue ? "Paper view" : "Blueprint view"}
-        onClick={() => setBlue(!blue)}
-      >
-        {blue ? <Sun /> : <Moon />}
-        <span>{blue ? "Paper" : "Blueprint"}</span>
-      </button>
-    </div>
+      {view === "split"
+        ? [pane(["a"], 0), pane(["b"], 1)]
+        : [pane(view === "overlay" ? ["a", "b"] : [view], 0)]}
+      {children}
+    </section>
   );
-}
+});

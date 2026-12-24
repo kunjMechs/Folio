@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pymupdf as fitz
 import pytest
-from test_import import client as client
 from test_import import upload
 
 from app import drawing, store, worker
@@ -59,17 +58,17 @@ def test_reordered_headers_and_compact_title(tmp_path):
     ]
     assert {
         k: v for r in rows if r["kind"] == "title" for k, v in r["fields"].items()
-    } == dict(part="WX-04", revision="B", author="KM", units="mm")
+    } == {"part": "WX-04", "revision": "B", "author": "KM", "units": "mm"}
 
 
 def test_repeated_title_and_inserted_callout():
     def row(i, key, value, x):
-        return dict(
-            id=i,
-            kind="title" if key == "date" else "callout",
-            box=[x, 0.1, x + 0.02, 0.12],
-            fields={key: value},
-        )
+        return {
+            "id": i,
+            "kind": "title" if key == "date" else "callout",
+            "box": [x, 0.1, x + 0.02, 0.12],
+            "fields": {key: value},
+        }
 
     a = [
         row(1, "date", "2026", 0.1),
@@ -101,12 +100,12 @@ def test_unordered_and_ambiguous_parents(client):
     upload(client)
     job = store.claim()
     rows = [
-        dict(
-            kind="bom",
-            fields=dict(item=i, name="Part", qty="1", material="Steel"),
-            method="Vector",
-            box=[0.1, 0.2, 0.4, 0.5],
-        )
+        {
+            "kind": "bom",
+            "fields": {"item": i, "name": "Part", "qty": "1", "material": "Steel"},
+            "method": "Vector",
+            "box": [0.1, 0.2, 0.4, 0.5],
+        }
         for i in ("3.1", "3", "4", "4", "4.1")
     ]
     store.finish(job, rows)
@@ -123,12 +122,12 @@ def test_invalid_coordinate_rolls_back(client):
         store.finish(
             job,
             [
-                dict(
-                    kind="callout",
-                    fields={"text": "R12"},
-                    box=[0.8, 0.5, 0.1, 0.7],
-                    method="OCR",
-                )
+                {
+                    "kind": "callout",
+                    "fields": {"text": "R12"},
+                    "box": [0.8, 0.5, 0.1, 0.7],
+                    "method": "OCR",
+                }
             ],
         )
     with store.db() as d:
@@ -145,7 +144,12 @@ def test_no_empty_audit(client):
     ]:
         r = client.patch(
             "/api/records/1",
-            json=dict(fields={"sheet": value}, version=0, reviewer=who, reason=reason),
+            json={
+                "fields": {"sheet": value},
+                "version": 0,
+                "reviewer": who,
+                "reason": reason,
+            },
         )
         assert r.status_code == 422
     assert not client.get("/api/projects/test").json()["history"]
@@ -154,13 +158,13 @@ def test_no_empty_audit(client):
 def test_manual_evidence_and_report(client):
     upload(client)
     worker.step()
-    body = dict(
-        fields={"text": "Ø8 H7"},
-        kind="callout",
-        reviewer="A&B",
-        reason="Missed by OCR",
-        box=[0.1, 0.2, 0.3, 0.4],
-    )
+    body = {
+        "fields": {"text": "Ø8 H7"},
+        "kind": "callout",
+        "reviewer": "A&B",
+        "reason": "Missed by OCR",
+        "box": [0.1, 0.2, 0.3, 0.4],
+    }
     url = "/api/sheets/1/records"
     assert (
         client.post(url, json=body | {"box": [0.2, 0.5, 0.8, 1.1]}).status_code == 422
@@ -229,7 +233,7 @@ def test_realistic_large_seam(tmp_path):
 def test_bom_actual_diff_and_control():
     def rows(rev, page):
         return [
-            r | dict(id=i)
+            r | {"id": i}
             for i, r in enumerate(extract(f"samples/Fixture-{rev}.pdf", page), 1)
         ]
 
@@ -256,8 +260,9 @@ def test_bom_actual_diff_and_control():
 
 
 def test_ocr_extra_on_identical_ink_is_not_a_revision(client):
-    from PIL import Image, ImageDraw
     import io
+
+    from PIL import Image, ImageDraw
 
     files = []
     for side in ("files", "second"):
@@ -277,18 +282,18 @@ def test_ocr_extra_on_identical_ink_is_not_a_revision(client):
     store.finish(
         store.claim(),
         [
-            dict(
-                kind="callout",
-                fields={"text": "100"},
-                box=[0.02, 0.01, 0.22, 0.18],
-                method="OCR",
-            ),
-            dict(
-                kind="callout",
-                fields={"text": "Ø12"},
-                box=[0.28, 0.50, 0.49, 0.70],
-                method="OCR",
-            ),
+            {
+                "kind": "callout",
+                "fields": {"text": "100"},
+                "box": [0.02, 0.01, 0.22, 0.18],
+                "method": "OCR",
+            },
+            {
+                "kind": "callout",
+                "fields": {"text": "Ø12"},
+                "box": [0.28, 0.50, 0.49, 0.70],
+                "method": "OCR",
+            },
         ],
     )
     result = client.get("/api/compare/1/2?confirmed=true").json()
@@ -297,9 +302,12 @@ def test_ocr_extra_on_identical_ink_is_not_a_revision(client):
     assert (
         client.patch(
             "/api/records/1",
-            json=dict(
-                fields={"text": "120"}, reviewer="QA", reason="Checked", version=0
-            ),
+            json={
+                "fields": {"text": "120"},
+                "reviewer": "QA",
+                "reason": "Checked",
+                "version": 0,
+            },
         ).status_code
         == 200
     )
@@ -327,7 +335,7 @@ def test_seeded_feature_locations_and_source_boxes(fmt):
     ignore = []
     for i, rev in enumerate("AB"):
         name = "Fixture-" + rev + ".pdf" if fmt == "pdf" else "Scan-" + rev + ".png"
-        page = dict(path="samples/" + name, page=i if fmt == "pdf" else 0)
+        page = {"path": "samples/" + name, "page": i if fmt == "pdf" else 0}
         pages.append(page)
         records = extract(**page)
         ignore.extend(r["box"] for r in records if r["method"].endswith("OCR"))

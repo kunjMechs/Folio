@@ -26,12 +26,12 @@ def inspect(path):
     s = Part.read(str(path))
     box = s.BoundBox
     points, faces = s.tessellate(0.15)
-    return dict(
-        bounds=[box.XLength, box.YLength, box.ZLength],
-        solids=len(s.Solids),
-        vertices=[list(v) for v in points],
-        faces=faces,
-    )
+    return {
+        "bounds": [box.XLength, box.YLength, box.ZLength],
+        "solids": len(s.Solids),
+        "vertices": [list(v) for v in points],
+        "faces": faces,
+    }
 
 
 if __name__ == "__main__":

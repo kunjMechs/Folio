@@ -113,6 +113,10 @@ def render(project, data, a, b, lookup):
                 f"{esc(h['reviewer'])} · {esc(h['at'])} UTC · {esc(h['reason'])}"
             )
             old = json.loads(h["old"])
+            if old == json.loads(h["new"]):
+                out.append(
+                    "<p>Confirmed as read · " + esc(" / ".join(old.values())) + "</p>"
+                )
             for k, v in json.loads(h["new"]).items():
                 if old.get(k) != v:
                     out.append(

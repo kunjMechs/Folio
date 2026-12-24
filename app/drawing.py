@@ -34,10 +34,45 @@ def inspect(path):
                 raise ValueError("Expected 1–50 unencrypted sheets")
             return [(p.rect.width, p.rect.height) for p in d]
     with Image.open(path) as im:
-        if im.format not in ("PNG", "JPEG") or im.width * im.height > 100000000:
-            raise ValueError("Use a PNG or JPEG up to 100 megapixels")
+        if (
+            im.format not in ("PNG", "JPEG", "TIFF")
+            or im.width * im.height > 100000000
+            or getattr(im, "n_frames", 1) != 1
+        ):
+            raise ValueError("Use a single-page PNG, JPEG or TIFF up to 100 megapixels")
         im.verify()
         return [im.size]
+
+
+@serialized
+def split(path):
+    """One PNG per frame of a multi-page TIFF, or the file itself for anything else."""
+    if path.suffix not in (".tif", ".tiff"):
+        return [path]
+    try:
+        with Image.open(path) as im:
+            n = getattr(im, "n_frames", 1)
+            if not 1 < n <= 50:
+                return [path]
+            out = []
+            for k in range(n):
+                im.seek(k)
+                if im.width * im.height > 100000000:
+                    return [path]
+                out.append(path.with_name(f"{path.stem}-{k}.png"))
+                im.convert("RGB").save(out[-1])
+            return out
+    except (OSError, SyntaxError):
+        return [path]  # inspect() reports the unreadable file
+
+
+@serialized
+def svg_to_pdf(path):
+    """Convert an SVG export once so its text and linework stay vector for parsing."""
+    target = path.with_suffix(".pdf")
+    with fitz.open(path) as svg:
+        target.write_bytes(svg.convert_to_pdf())
+    return target
 
 
 @serialized
@@ -70,3 +105,10 @@ def png(im):
     b = io.BytesIO()
     im.save(b, "PNG")
     return b.getvalue()
+
+
+def evidence(src, box, width=2600):
+    """PNG of one record's source region with a thin margin for context."""
+    l, t, u, v = box
+    area = (max(0, l - 0.009), max(0, t - 0.009), min(1, u + 0.009), min(1, v + 0.009))
+    return png(render(src["path"], src["page"], width, area))

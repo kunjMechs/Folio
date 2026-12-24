@@ -1,45 +1,20 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  Layers,
-  FolderOpen,
-  ChevronDown,
-  ChevronLeft,
-  Maximize,
-  Minimize,
-  Search,
-  History,
-  TableProperties,
-  FileSearch,
-  GitCompare,
-  ArrowUp,
-  ArrowDown,
-  FileUp,
-  CircleCheck,
-  Sparkles,
-  Upload,
-  Download,
-  ArrowRight,
-  ChevronRight,
-  Box,
-  Columns2,
-  ScanLine,
-  Check,
-  Move,
-  Plus,
-  Minus,
-  X,
-  Pencil,
-  FileText,
-  RefreshCw,
-  AlertCircle,
-} from "lucide-react";
-import "@fontsource-variable/inter/index.css";
+import "@fontsource/ibm-plex-sans-condensed/latin-400.css";
+import "@fontsource/ibm-plex-sans-condensed/latin-500.css";
+import "@fontsource/ibm-plex-sans-condensed/latin-600.css";
+import "@fontsource/ibm-plex-mono/latin-400.css";
+import "@fontsource/ibm-plex-mono/latin-500.css";
 import "./style.css";
-import { Viewer } from "./Viewer";
+import { Viewer, I } from "./Viewer";
+
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+const number = (n: number) => String(n).padStart(2, "0");
+const box3 = (b?: number[] | null) =>
+  b ? b.map((v) => v.toFixed(3)).join(" ") : null;
+const none = <span className="muted">none</span>;
 async function api(path: string, opt?: RequestInit) {
-  let r = await fetch("/api/" + path, opt);
+  const r = await fetch("/api/" + path, opt);
   if (!r.ok) {
     const error = await r.json().catch(() => ({}));
     throw Error(
@@ -48,182 +23,163 @@ async function api(path: string, opt?: RequestInit) {
         : error.detail || r.statusText,
     );
   }
-  return r.json();
+  return r.status === 204 ? null : r.json().catch(() => null);
 }
+const json = (method: string, body: any) => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 const sheetName = (s: any) =>
   s?.records.find((r: any) => r.fields.sheet)?.fields.sheet;
-const blank = { sheets: [], revisions: [], history: [] };
-function RevisionInput({ second = false }: { second?: boolean }) {
-  const [files, setFiles] = useState<File[]>([]);
-  const label = second ? "Second revision (optional)" : "First revision";
+const sheetLabel = (s: any) => sheetName(s) || "p" + (s.page + 1);
+const where = (b: number[]) =>
+  (
+    ["upper", "center", "lower"][Math.min(2, Math.floor((b[1] + b[3]) * 1.5))] +
+    " " +
+    ["left", "middle", "right"][Math.min(2, Math.floor((b[0] + b[2]) * 1.5))]
+  ).replace("center middle", "center");
+const recordLabel = (r: any) =>
+  r.kind === "bom"
+    ? (r.fields.item + " " + r.fields.name).trim()
+    : r.kind === "title"
+      ? "Title block"
+      : (r.fields.text || "").split(" ")[0] + " callout";
+const STATUS: Record<string, [string, string]> = {
+  read: ["check", "As read"],
+  detected: ["check", "Detected"],
+  review: ["flag", "Needs review"],
+  confirmed: ["check", "Confirmed"],
+  corrected: ["pencil", "Corrected"],
+};
+const recordStatus = (r: any, confirmed?: Set<number>) =>
+  r?.flag
+    ? "review"
+    : r?.version > 0
+      ? "corrected"
+      : confirmed?.has(r?.id)
+        ? "confirmed"
+        : "read";
+function Status({ s }: { s: string }) {
   return (
-    <div className="upload">
-      <label>
-        {label}
-        <span>
-          <FileUp />
-          <strong>
-            {files.length
-              ? files.map((f) => f.name).join(", ")
-              : "Drop files or browse"}
-          </strong>
-          {files.length > 0 && (
-            <small>{files.length} selected · Choose again to replace</small>
-          )}
-          <input
-            type="file"
-            name={second ? "second" : "first"}
-            aria-label={label}
-            required={!second}
-            accept=".pdf,.jpg,.jpeg,.png"
-            multiple
-            onChange={(e) => setFiles(Array.from(e.target.files || []))}
-          />
-        </span>
-      </label>
-      {files.length > 0 && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.preventDefault();
-            const field =
-              e.currentTarget.parentElement!.querySelector("input")!;
-            field.value = "";
-            setFiles([]);
-          }}
-        >
-          Clear files
-        </button>
-      )}
-    </div>
-  );
-}
-function Detail({ box, sheet, large = false }: any) {
-  const [l, t, r, b] = box;
-  const x = (l + r) / 2,
-    y = (t + b) / 2;
-  const width =
-    100 /
-    Math.max(
-      0.03,
-      (r - l) * (large ? 1.16 : 1.65),
-      (((b - t) * sheet.h) / sheet.w) * (large ? 2.75 : 2),
-    );
-  return (
-    <span className="thumb">
-      <img
-        loading={large ? "eager" : "lazy"}
-        alt=""
-        src={"/api/image/" + sheet.id + (large ? "?width=2000" : "?width=1200")}
-        style={{
-          width: width + "%",
-          transform: "translate(" + -100 * x + "%," + -100 * y + "%)",
-        }}
-      />
+    <span className="st">
+      <I n={STATUS[s][0]} />
+      {STATUS[s][1]}
     </span>
   );
 }
-// Show both revisions at the same site for geometry. Record boxes follow their own text.
-function Evidence({ m, a, b, offset = [0, 0], onReview }: any) {
-  const translated = (box: number[], direction: number) =>
-    box.map((v, i) => v + direction * offset[i % 2]);
-  const original = m.a || translated(m.b, -1);
-  const revised = m.b || translated(m.a, 1);
-  const second = translated(revised, -1);
-  const bounds = original.map((v: number, i: number) =>
-    i < 2 ? Math.min(v, second[i]) : Math.max(v, second[i]),
-  );
-  const cols = m.field ? [m.a, m.b] : [bounds, translated(bounds, 1)];
+const ORDER = ["item", "name", "qty", "material"];
+const keysOf = (fields: Record<string, string>) =>
+  Object.keys(fields).sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y));
+const blank = { sheets: [], revisions: [], history: [], suggestions: [] };
+const TITLE_KEYS = [
+  "part",
+  "revision",
+  "material",
+  "scale",
+  "units",
+  "author",
+  "date",
+  "sheet",
+  "drawing",
+];
+
+// A readable window of the page around one source box, cut with CSS from the page image.
+function Crop({ sheet, box, alt }: any) {
+  const w = (box[2] - box[0]) * sheet.w,
+    h = (box[3] - box[1]) * sheet.h,
+    ratio = Math.min(5, Math.max(1.8, w / h)),
+    hh = Math.max(h * 2.6, (w * 1.5) / ratio),
+    fw = Math.min(1, (hh * ratio) / sheet.w),
+    fh = Math.min(1, hh / sheet.h),
+    l = Math.max(0, Math.min(1 - fw, (box[0] + box[2]) / 2 - fw / 2)),
+    t = Math.max(0, Math.min(1 - fh, (box[1] + box[3]) / 2 - fh / 2));
   return (
     <div
-      role="region"
-      aria-label="Source comparison"
-      className={"evidence" + (m.kind === "bom" ? " parts" : "")}
+      className="crop"
+      style={{ aspectRatio: (fw * sheet.w) / (fh * sheet.h) }}
     >
-      {[a, b].map((sheet, index) => (
-        <div key={sheet.id}>
-          <span>
-            {index ? "B" : "A"} · Page {sheet.page + 1}
-          </span>
-          {cols[index] ? (
-            <Detail box={cols[index]} sheet={sheet} large />
-          ) : (
-            <small>No matching record</small>
-          )}
-        </div>
-      ))}
-      {m.record && (
-        <button onClick={() => onReview(m.record)}>
-          <Pencil /> Review source
-        </button>
-      )}
+      <img
+        alt={alt}
+        src={"/api/image/" + sheet.id + "?width=2000"}
+        style={{
+          width: 100 / fw + "%",
+          left: (-l / fw) * 100 + "%",
+          top: (-t / fh) * 100 + "%",
+        }}
+      />
+      <i
+        style={{
+          left: ((box[0] - l) / fw) * 100 + "%",
+          top: ((box[1] - t) / fh) * 100 + "%",
+          width: ((box[2] - box[0]) / fw) * 100 + "%",
+          height: ((box[3] - box[1]) / fh) * 100 + "%",
+        }}
+      />
     </div>
   );
 }
+
 function App() {
-  const originRef = React.useRef<HTMLElement | null>(null);
-  const rememberFocus = (e: React.FocusEvent) => {
-    originRef.current = e.target as HTMLElement;
+  const originRef = useRef<HTMLElement | null>(null);
+  const viewer = useRef<any>(null);
+  const [services, setServices] = useState<any>(null);
+  const [project, setProject] = useState(""),
+    [list, setProjects] = useState<string[]>([]),
+    [data, setData] = useState<any>(blank),
+    [pair, setPair] = useState<number[]>([]),
+    [rc, setRc] = useState<any>(null),
+    [bump, setBump] = useState(0),
+    [num, setNum] = useState(0),
+    [view, setView] = useState("split"),
+    [tab, setTab] = useState("changes"),
+    [sel, setSel] = useState<string | null>(null),
+    [form, setForm] = useState<any>(null),
+    [draft, setDraft] = useState<Record<string, string>>({}),
+    [formErr, setFormErr] = useState(""),
+    [modal, setModal] = useState(""),
+    [err, setError] = useState(""),
+    [msg, setMsg] = useState(""),
+    [busy, setBusy] = useState(false),
+    [marking, setMarking] = useState(false),
+    [anchorFor, setAnchorFor] = useState<number | null>(null),
+    [pins, setPins] = useState(true),
+    [query, setQuery] = useState(""),
+    [closed, setClosed] = useState<Set<number>>(new Set()),
+    [gridh, setGridh] = useState(350),
+    [zoom, setZoom] = useState(100),
+    [xy, setXY] = useState(""),
+    [reading, setReading] = useState(false),
+    [cloudRows, setRows] = useState<Record<number, Record<string, string>>>({}),
+    [suggestion, setSuggestion] = useState<any>(null);
+  const fail = (e: any) => {
+    setError(String(e.message));
+    setBusy(false);
   };
-  const [filter, setFilter] = useState("All changes");
-  const [focus, setFocus] = useState(false);
-  const [blue, setBlue] = useState(true);
-  const [suggestion, setSuggestion] = useState<{
-    id: number;
-    text: string;
-  } | null>(null);
-  const [services, setServices] = useState<{
-    ocr: boolean;
-    vision_configured: boolean;
-  } | null>(null);
   useEffect(() => {
     api("health")
       .then(setServices)
       .catch(() => setServices(null));
   }, []);
-  const [marking, setMarking] = useState(false);
-  const [cloudRows, setRows] = useState<Record<number, Record<string, string>>>(
-    {},
-  );
-  const [reading, setReading] = useState(false);
-  const [draft, setDraft] = useState<Record<string, string>>({});
-
-  const [project, setProject] = useState(""),
-    [list, setProjects] = useState<string[]>([]),
-    [data, setData] = useState<any>(blank),
-    [pair, setPair] = useState<number[]>([]),
-    [num, setSheetIndex] = useState(0),
-    [other, setOtherSheet] = useState(0),
-    [mode, setMode] = useState("Overlay"),
-    [tab, setTab] = useState("Changes"),
-    [diff, setDiff] = useState<any>(null),
-    [sel, setSelected] = useState<any>(),
-    [modal, setModal] = useState(""),
-    [err, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [editing, setEditing] = useState<any>(),
-    [query, setQuery] = useState("");
-  const fail = (e: any) => {
-    setError(String(e.message));
-    setBusy(false);
-  };
+  function reset() {
+    setNum(0);
+    setSel(null);
+    setForm(null);
+    setMarking(false);
+    setQuery("");
+  }
   function open(p: string) {
     localStorage.project = p;
-    setFocus(false);
-    setFilter("All changes");
-    setBlue(/^Fixture plate( [0-9]{8})?$/.test(p));
+    reset();
     setData(blank);
-    setMode("Overlay");
-    setTab("Changes");
-    setQuery("");
+    setRc(null);
+    setView("split");
+    setTab("changes");
     setProject(p);
     setPair([]);
-    setOtherSheet(0);
-    setSheetIndex(0);
-    setSelected(null);
-    setDiff(null);
     setModal("");
     setError("");
+    setMsg("");
     setProjects((l) => [p, ...l.filter((x) => x !== p)]);
     load(p);
   }
@@ -238,9 +194,9 @@ function App() {
     }
   }
   async function demo() {
-    let p =
-      "Fixture plate " + (list.length ? Date.now().toString().slice(-8) : "");
-    p = p.trim();
+    const p = (
+      "Fixture plate " + (list.length ? Date.now().toString().slice(-8) : "")
+    ).trim();
     await api("demo/" + encodeURIComponent(p), { method: "POST" });
     open(p);
   }
@@ -262,242 +218,371 @@ function App() {
     const id = setTimeout(() => load(project), 750);
     return () => clearTimeout(id);
   }, [data, project]);
-  const left = pair[0] || revisions.at(-2)?.id,
-    right = pair[1] || revisions.at(-1)?.id;
-  const A = sheets.filter((s: any) => s.revision === left),
-    C = sheets.filter((s: any) => s.revision === right);
-  const a = A[num] || A[0],
-    b =
-      C.find((s: any) => s.id === other) ||
-      C.find((s: any) => sheetName(a) && sheetName(s) === sheetName(a)) ||
-      C[num] ||
-      C[0];
-  const current = mode === "A" ? a : b;
-  const single = !a;
-  const part = (s: any) =>
-    s?.records.find((r: any) => r.fields.part)?.fields.part;
-  const [confirmation, confirmPair] = useState("");
-  const pairKey = [project, a?.id, b?.id, history.length].join(":");
-  const verified = confirmation === pairKey;
-  const uncertain = !!(
-    a &&
-    b &&
-    (!part(a) ||
-      part(a) !== part(b) ||
-      !sheetName(a) ||
-      sheetName(a) !== sheetName(b) ||
-      [A, C].some(
-        (group) =>
-          group.filter((s: any) => sheetName(s) === sheetName(a)).length !== 1,
-      ))
-  );
-  const blocked = uncertain && !verified;
-  const ready = !blocked && a?.state === "done" && b?.state === "done";
+  const right = pair[1] || revisions.at(-1)?.id,
+    left = pair[0] || (revisions.length > 1 ? revisions.at(-2).id : 0);
+  const rev = (id: number) => revisions.find((r: any) => r.id === id);
+  const states = sheets.map((s: any) => s.id + s.state).join();
   useEffect(() => {
+    if (!left || !right) return;
     let active = true;
-    setSelected(null);
-    setFilter("All changes");
-    setDiff(null);
-    if (ready)
-      api("compare/" + a.id + "/" + b.id + "?confirmed=" + verified)
-        .then((d) => {
-          if (active) setDiff(d);
-        })
-        .catch(fail);
+    api("revisions/" + left + "/" + right + "/changes")
+      .then((d) => active && setRc({ ...d, of: left + ":" + right }))
+      .catch(() => active && setRc(null));
     return () => {
       active = false;
     };
-  }, [a?.id, b?.id, ready, history.length, verified]);
-  const activeTab = single && tab === "Changes" ? "Fields" : tab;
-  const records = current?.records || [];
-  const marks = useMemo(() => {
-    if (activeTab === "Changes")
+  }, [left, right, history.length, states, bump]);
+  // One entry per sheet pair. The server pairs sheets; a reviewer can overrule it.
+  const entries = useMemo(() => {
+    const by = new Map<number, any>(sheets.map((s: any) => [s.id, s]));
+    const of = (id: number) => sheets.filter((s: any) => s.revision === id);
+    if (!left)
+      return of(right).map((s: any) => ({ a: null, b: s, status: "single" }));
+    if (rc?.of === left + ":" + right)
       return [
-        ...(diff?.regions || []).map((r: any) => ({
-          ...r,
-          label: r.type + " feature",
+        ...rc.pairs.map((p: any) => ({ ...p, a: by.get(p.a), b: by.get(p.b) })),
+        ...rc.removed_sheets.map((id: number) => ({
+          a: by.get(id),
+          b: null,
+          status: "removed",
         })),
-        ...(diff?.changes || []).map((r: any) => {
-          const row = [...(b?.records || []), ...(a?.records || [])].find(
-            (x) => x.id === r.source,
-          );
-          return {
-            ...r,
-            record: row,
-            label:
-              row?.fields.name ||
-              ({ text: "Callout", qty: "Quantity" } as any)[r.field] ||
-              cap(r.field),
-          };
-        }),
-      ];
-    return records
-      .filter((r: any) =>
-        activeTab === "BOM"
-          ? r.kind === "bom"
-          : activeTab === "Fields" && r.kind !== "bom",
-      )
-      .map((r: any) => ({
-        r,
-        label:
-          r.fields.name ||
-          (r.kind === "callout" ? "Callout" : cap(Object.keys(r.fields)[0])),
-        [mode === "A" ? "a" : "b"]: r.box,
+        ...rc.added_sheets.map((id: number) => ({
+          a: null,
+          b: by.get(id),
+          status: "added",
+        })),
+      ].filter((e) => e.a || e.b);
+    const C = of(right);
+    return of(left).map((s: any, i: number) => ({
+      a: s,
+      b: C[i] || null,
+      status: "processing",
+    }));
+  }, [sheets, rc, left, right]);
+  const cur = entries[Math.min(num, entries.length - 1)],
+    a = cur?.a,
+    b = cur?.b;
+  const diff = cur?.status === "compared" ? cur : null;
+  const single = !a || !b;
+  const actual = !a
+    ? "b"
+    : !b
+      ? "a"
+      : view === "overlay" && !diff?.aligned
+        ? "split"
+        : view;
+  const side = actual === "a" ? "a" : "b";
+  const current = cur?.[side];
+  // With one revision there is no A or B to name.
+  const S = !left ? "" : side.toUpperCase();
+  const activeTab = single && tab === "changes" ? "fields" : tab;
+  const waiting = [a, b].find((s: any) => s && s.state !== "done");
+
+  // A history entry that changes nothing is a reviewer accepting the reading as it stands.
+  const confirmed = useMemo(
+    () =>
+      new Set<number>(
+        history.filter((h: any) => h.old === h.new).map((h: any) => h.record),
+      ),
+    [history],
+  );
+  const statusOf = (r: any) => recordStatus(r, confirmed);
+  const rows = useMemo(() => {
+    if (!diff) return [];
+    const recs = [...b.records, ...a.records];
+    const at = (r: number[] | null) =>
+      r ? r[0].toFixed(3) + ", " + r[1].toFixed(3) : "";
+    return [
+      ...diff.regions.map((r: any) => ({
+        g: true,
+        type: r.type,
+        kind: "geometry",
+        record: "Feature, " + where(r.b || r.a),
+        field: r.type === "Moved" ? "position" : "presence",
+        old: r.type === "Moved" ? at(r.a) : r.a ? "present" : "absent",
+        new: r.type === "Moved" ? at(r.b) : r.b ? "present" : "absent",
+        a: r.a,
+        b: r.b,
+        status: "detected",
+      })),
+      ...diff.changes.map((c: any) => {
+        const src = recs.find((x) => x.id === c.source);
+        return {
+          ...c,
+          src,
+          record: src
+            ? recordLabel(src)
+            : c.record
+              ? c.record.item + " " + c.record.name
+              : cap(c.kind),
+          status: statusOf(src),
+        };
+      }),
+    ].map((r, i) => ({ ...r, key: "c" + i, n: i + 1 }));
+  }, [diff, a, b, confirmed]);
+  const changeOf = useMemo(() => {
+    const m = new Map<number, any[]>();
+    for (const r of rows)
+      if (r.source) m.set(r.source, [...(m.get(r.source) || []), r]);
+    return m;
+  }, [rows]);
+  const records = useMemo(() => {
+    const all = (current?.records || []).filter((r: any) =>
+      activeTab === "bom" ? r.kind === "bom" : r.kind !== "bom",
+    );
+    const q = query.trim().toLowerCase();
+    if (q)
+      return all
+        .filter((r: any) => JSON.stringify(r.fields).toLowerCase().includes(q))
+        .map((r: any) => ({ r, depth: 0, kids: false }));
+    if (activeTab !== "bom")
+      return [
+        ...all.filter((r: any) => r.kind === "title"),
+        ...all.filter((r: any) => r.kind !== "title"),
+      ].map((r: any) => ({ r, depth: 0, kids: false }));
+    const ids = new Set(all.map((r: any) => r.id)),
+      out: any[] = [];
+    const walk = (r: any, depth: number) => {
+      const kids = all.filter((x: any) => x.parent === r.id);
+      out.push({ r, depth, kids: kids.length > 0 });
+      if (!closed.has(r.id)) kids.forEach((k: any) => walk(k, depth + 1));
+    };
+    all.filter((r: any) => !ids.has(r.parent)).forEach((r: any) => walk(r, 0));
+    return out;
+  }, [current, activeTab, query, closed]);
+  const marks = useMemo(() => {
+    if (!pins) return [];
+    if (activeTab === "changes")
+      return rows.map((r: any) => ({
+        key: r.key,
+        a: r.a,
+        b: r.b,
+        review: r.status === "review",
+        tag: r.n,
+        label: r.n + " · " + r.type + " · " + r.record,
       }));
-  }, [
-    diff,
-    activeTab,
-    activeTab === "Changes" ? null : current,
-    activeTab === "Changes" ? null : mode,
-  ]);
-  useEffect(() => setMarking(false), [current?.id, activeTab]);
-  useEffect(() => {
-    function escape(e: KeyboardEvent) {
-      if (e.key === "Escape" && !busy) {
-        if (!modal && !marking) {
-          if (focus) setFocus(false);
-          else setSelected(null);
-        }
-        setModal("");
-        setMarking(false);
-        setError("");
-      }
+    if (activeTab === "history") return [];
+    return records.map(({ r }: any, i: number) => ({
+      key: "r" + r.id,
+      [side]: r.box,
+      review: !!r.flag,
+      tag: r.fields.item || i + 1,
+      label: (r.fields.item ? "" : i + 1 + " · ") + recordLabel(r),
+    }));
+  }, [pins, activeTab, rows, records, side]);
+  const nav =
+    activeTab === "changes"
+      ? rows.map((r: any) => r.key)
+      : activeTab === "history"
+        ? []
+        : records.map(({ r }: any) => "r" + r.id);
+  const selRow =
+    activeTab === "changes" && rows.find((r: any) => r.key === sel);
+  const selRec = sel?.startsWith("r")
+    ? current?.records.find((r: any) => "r" + r.id === sel)
+    : selRow
+      ? selRow.src
+      : null;
+
+  const extra = (selRec?.anchors || []).flatMap((x: any, i: number) =>
+    pins && x.sheet === current?.id
+      ? [
+          {
+            key: "x" + i,
+            [side]: x.box,
+            tag: "+" + (i + 2),
+            label:
+              "+" + (i + 2) + " · further source of " + recordLabel(selRec),
+          },
+        ]
+      : [],
+  );
+  function pick(key: string) {
+    if (key === sel || key.startsWith("x")) return;
+    setSel(key);
+    setForm(null);
+    setMarking(false);
+  }
+  function tabs(t: string) {
+    setTab(t);
+    setSel(null);
+    setForm(null);
+    setMarking(false);
+    setQuery("");
+  }
+  function show(v: string) {
+    setView(v);
+    setMarking(false);
+    if (activeTab !== "changes" && (v === "a") !== (actual === "a")) {
+      setSel(null);
+      setForm(null);
     }
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [busy, modal, marking, focus]);
+  }
+  function openRecord(id: number) {
+    const s = sheets.find((s: any) => s.records.some((r: any) => r.id === id));
+    const index = entries.findIndex((e: any) => e.a === s || e.b === s);
+    if (!s || index < 0) return setMsg("That source is outside the open pair");
+    const r = s.records.find((r: any) => r.id === id);
+    setNum(index);
+    if (entries[index].a === s && entries[index].b) setView("a");
+    else if (view === "a") setView("b");
+    setTab(r.kind === "bom" ? "bom" : "fields");
+    setQuery("");
+    setMarking(false);
+    setForm(null);
+    setSel("r" + id);
+  }
+  function edit(mode = "edit") {
+    if (!selRec || form) return;
+    setDraft(selRec.fields);
+    setFormErr("");
+    setSuggestion(null);
+    setMarking(false);
+    setForm({
+      ...selRec,
+      mode,
+      fields: mode === "confirm" ? {} : selRec.fields,
+    });
+  }
   function addRegion(box: number[]) {
     setMarking(false);
-    const bom = activeTab === "BOM";
+    if (anchorFor)
+      return act(
+        api(
+          "records/" + anchorFor + "/anchors",
+          json("POST", { sheet: current.id, box }),
+        ),
+        "Source region added",
+      );
+    const bom = activeTab === "bom";
     const fields: Record<string, string> = bom
       ? { item: "", name: "", qty: "", material: "" }
       : { text: "" };
-    setEditing({
+    setDraft(fields);
+    setFormErr("");
+    setSel(null);
+    setForm({
+      mode: "add",
       fields,
       kind: bom ? "bom" : "callout",
       sheet: current.id,
       box,
     });
-    setDraft(fields);
-    setSuggestion(null);
-    setModal("add");
   }
-  function review(record: any) {
-    setDraft(record.fields);
-    setEditing(record);
-    setSuggestion(null);
-    setModal("edit");
+  function evidence() {
+    if (!sel) return;
+    viewer.current?.reveal(sel, true);
+    const ev = document.getElementById("ev");
+    ev?.scrollIntoView({ block: "nearest" });
+    ev?.focus({ preventScroll: true });
   }
-  function pick(m: any) {
-    setSelected(sel === m && !m.r ? null : m);
-    if (m.r) {
-      review(m.r);
-    } else if (mode === "A" && !m.a) setMode("B");
-    else if (mode === "B" && !m.b) setMode("A");
-  }
-  function tabs(t: string) {
-    setSelected(null);
-    setTab(t);
-    setFilter("All changes");
-    setQuery("");
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const text = (k: string) => String(f.get(k) ?? "").trim();
+    const fields = Object.fromEntries(
+      Object.keys(form.fields).map((k) => [k, text(k)]),
+    );
+    const confirming = form.mode === "confirm";
+    if (
+      !text("reviewer") ||
+      !text("reason") ||
+      !(confirming || Object.values(fields).some(Boolean))
+    ) {
+      setFormErr(
+        confirming
+          ? "Reviewer and reason are both required."
+          : "Value, reviewer and reason are all required.",
+      );
+      e.currentTarget
+        .querySelector<HTMLElement>(
+          "input:placeholder-shown,textarea:placeholder-shown",
+        )
+        ?.focus();
+      return;
+    }
+    setBusy(true);
+    setFormErr("");
+    try {
+      localStorage.engineer = text("reviewer");
+      const add = form.mode === "add";
+      const saved = await api(
+        add
+          ? "sheets/" + form.sheet + "/records"
+          : "records/" + form.id + (confirming ? "/confirm" : ""),
+        json(add || confirming ? "POST" : "PATCH", {
+          ...(add
+            ? { box: form.box, kind: form.kind }
+            : { version: form.version }),
+          ...(confirming ? {} : { fields }),
+          reviewer: text("reviewer"),
+          reason: text("reason"),
+        }),
+      );
+      await load(project);
+      setForm(null);
+      if (add) setSel("r" + saved.id);
+      setMsg(
+        (add ? "Observation" : confirming ? "Confirmation" : "Correction") +
+          " saved to History (" +
+          (history.length + 1) +
+          ")",
+      );
+    } catch (e: any) {
+      setFormErr(String(e.message));
+    } finally {
+      setBusy(false);
+    }
   }
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    let f = new FormData(e.currentTarget);
+    const f = new FormData(e.currentTarget);
     setBusy(true);
     setError("");
     try {
-      if (modal === "edit" || modal === "add") {
-        const fields = Object.fromEntries(
-          Object.keys(editing.fields).map((k) => [k, f.get(k)]),
-        );
-        localStorage.engineer = f.get("reviewer");
-        await api(
-          modal === "add"
-            ? "sheets/" + editing.sheet + "/records"
-            : "records/" + editing.id,
-          {
-            method: modal === "add" ? "POST" : "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...(modal === "add"
-                ? { box: editing.box, kind: editing.kind }
-                : { version: editing.version }),
-              fields,
-              reviewer: f.get("reviewer"),
-              reason: f.get("reason"),
-            }),
-          },
-        );
-        await load(project);
-        setModal("");
-        setSelected(null);
-      } else {
-        let name = String(f.get("project")).trim();
-        if (!name || name.includes("/"))
-          throw Error("Enter a project name without slashes");
-        const body = new FormData();
-        for (const side of ["first", "second"]) {
-          for (const file of f.getAll(side) as File[]) {
-            if (!file.name) continue;
-            if (!file.size)
-              throw Error(
-                "Empty file · " + file.name + ". Select a readable drawing.",
-              );
-            body.append(side === "first" ? "files" : "second", file);
-          }
+      const name = String(f.get("project")).trim();
+      if (!name || name.includes("/"))
+        throw Error("Enter a project name without slashes");
+      const body = new FormData();
+      for (const side of ["first", "second"])
+        for (const file of f.getAll(side) as File[]) {
+          if (!file.name) continue;
+          if (!file.size)
+            throw Error(
+              "Empty file · " + file.name + ". Select a readable drawing.",
+            );
+          body.append(side === "first" ? "files" : "second", file);
         }
-        await api("projects/" + encodeURIComponent(name) + "/revisions", {
-          method: "POST",
-          body,
-        });
-        open(name);
-        tabs("Changes");
-        setMode("Overlay");
-      }
+      await api("projects/" + encodeURIComponent(name) + "/revisions", {
+        method: "POST",
+        body,
+      });
+      open(name);
     } catch (e) {
       fail(e);
     } finally {
       setBusy(false);
     }
   }
-  const number = (n: number) => String(n).padStart(2, "0");
+  const act = (run: Promise<any>, done?: string) =>
+    run
+      .then(() => {
+        if (done) setMsg(done);
+        setBump((n) => n + 1);
+        return load(project);
+      })
+      .catch(fail);
 
-  const group = single ? C : A;
-  const indices = useMemo(
-    () => new Map<any, number>(marks.map((m: any, i: number) => [m, i])),
-    [marks],
-  );
-  const shown = marks.filter((m: any) =>
-    activeTab === "Changes"
-      ? filter === "All changes" ||
-        (filter === "Records" ? !!m.field : !m.field)
-      : JSON.stringify(m.r.fields)
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
-  );
-  const actualMode = single
-    ? "B"
-    : (blocked || diff?.aligned === false) && mode === "Overlay"
-      ? "Split"
-      : mode;
-  const step = (by: number) => {
-    if (!shown.length) return;
-    const index = shown.indexOf(sel);
-    const initial = by > 0 ? 0 : shown.length - 1;
-    const next =
-      shown[index < 0 ? initial : (index + by + shown.length) % shown.length];
-    if (next !== sel) pick(next);
-  };
+  // Dialog focus: enter the form, keep Tab inside it, return to the opener.
   useEffect(() => {
     if (!modal) return;
     const origin = originRef.current;
-    const form = document.querySelector<HTMLFormElement>("form")!;
-    form.focus();
+    const dialog = document.querySelector<HTMLFormElement>(".dialog form")!;
+    dialog.focus();
     const trap = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
       const items = Array.from(
-        form.querySelectorAll<HTMLElement>(
+        dialog.querySelectorAll<HTMLElement>(
           "button:enabled, input:enabled, select:enabled,a[href]",
         ),
       );
@@ -520,655 +605,1486 @@ function App() {
   }, [modal]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (e.key === "Escape") {
+        if (busy) return;
+        if (modal) setModal("");
+        else if (form) {
+          setForm(null);
+          requestAnimationFrame(() =>
+            document.getElementById("bCorr")?.focus(),
+          );
+        } else if (marking) setMarking(false);
+        else if (err) setError("");
+        else setSel(null);
+        return;
+      }
       if (
         modal ||
-        activeTab !== "Changes" ||
         e.altKey ||
         e.metaKey ||
         e.ctrlKey ||
-        /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName)
+        /INPUT|SELECT|TEXTAREA/.test(target.tagName)
       )
         return;
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step) {
+        if (!nav.length) return;
         e.preventDefault();
-        step(e.key === "ArrowDown" ? 1 : -1);
+        const i = nav.indexOf(sel!);
+        pick(
+          nav[
+            i < 0
+              ? step > 0
+                ? 0
+                : nav.length - 1
+              : Math.max(0, Math.min(nav.length - 1, i + step))
+          ],
+        );
+      } else if (e.key === "Enter" && !target.closest("button,a")) {
+        e.preventDefault();
+        evidence();
+      } else {
+        const run: Record<string, () => void> = {
+          KeyO: () => !single && show("overlay"),
+          KeyS: () => !single && show("split"),
+          KeyA: () => !single && show("a"),
+          KeyB: () => !single && show("b"),
+          KeyF: () => viewer.current?.fit(),
+          KeyI: () => setModal("import"),
+          KeyE: () => setModal("export"),
+          KeyC: () => edit(),
+          KeyH: () => document.getElementById("sheet")?.focus(),
+          Equal: () => viewer.current?.zoom(1.25),
+          Minus: () => viewer.current?.zoom(0.8),
+        };
+        if (run[e.code]) {
+          e.preventDefault();
+          originRef.current = document.activeElement as HTMLElement;
+          run[e.code]();
+        }
       }
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
   useEffect(() => {
-    if (sel)
-      document
-        .querySelector(".evidence, .row.selected:not(:has(+ .evidence))")
-        ?.scrollIntoView({ block: "nearest" });
-  }, [sel]);
+    // Keep the selected row inside the grid viewport only.
+    const gw = document.getElementById("gridwrap"),
+      row = gw?.querySelector<HTMLElement>("tr.sel");
+    if (!gw || !row || gw.scrollHeight <= gw.clientHeight) return;
+    const top = row.offsetTop - 24,
+      bottom = row.offsetTop + row.offsetHeight;
+    if (top < gw.scrollTop) gw.scrollTop = top;
+    else if (bottom > gw.scrollTop + gw.clientHeight)
+      gw.scrollTop = bottom - gw.clientHeight;
+  }, [sel, activeTab]);
   useEffect(() => {
-    document.querySelector(".scroll")?.scrollTo(0, 0);
-  }, [activeTab, pairKey, filter]);
-  function page(index: number) {
-    setSheetIndex(index);
-    setOtherSheet(0);
+    if (form)
+      document
+        .querySelector<HTMLInputElement>(
+          (selRow?.field ? "#f-" + selRow.field + "," : "") +
+            "form.corr input, form.corr select",
+        )
+        ?.select?.();
+  }, [form?.mode, form?.id]);
+
+  const trProps = (key: string) => ({
+    className: "row" + (sel === key ? " sel" : ""),
+    "aria-selected": sel === key,
+    onClick: () => {
+      pick(key);
+      // Rows are not focusable. Move focus to the grid so Enter opens the evidence.
+      document.getElementById("gridwrap")?.focus({ preventScroll: true });
+    },
+    onDoubleClick: evidence,
+  });
+  const stCell = (s: string) => (
+    <td className={s === "review" ? "review" : ""}>
+      <Status s={s} />
+    </td>
+  );
+  const changeCell = (cs?: any[]) => (
+    <td>
+      {cs?.length ? cs.map((c) => c.n + " · " + c.field).join(", ") : none}
+    </td>
+  );
+  function changesGrid() {
+    if (!diff)
+      return (
+        <p className="empty">
+          {cur?.status === "confirm"
+            ? "Confirm that these two sheets belong together to list their changes."
+            : waiting
+              ? "Sheet " +
+                sheetLabel(waiting) +
+                " is being read. Its changes are listed here when the read completes."
+              : "Waiting for the comparison."}
+        </p>
+      );
+    if (!rows.length && !diff.ocr_discrepancies?.length)
+      return (
+        <p className="empty">
+          No changes detected{!diff.aligned ? " in records" : ""} on this sheet.
+        </p>
+      );
+    const tr = (r: any) => (
+      <tr key={r.key} {...trProps(r.key)}>
+        <td className="mono">{r.n}</td>
+        {stCell(r.status)}
+        <td>
+          {r.type}
+          {r.repeat && <span className="muted"> · repeat</span>}
+        </td>
+        <td>{r.kind}</td>
+        <td>{r.record}</td>
+        <td>{r.field}</td>
+        <td className="mono l va">{r.old || "—"}</td>
+        <td className="mono l vb">{r.new || "—"}</td>
+        <td className="mono">{box3(r.a) || none}</td>
+        <td className="mono">{box3(r.b) || none}</td>
+      </tr>
+    );
+    const geo = rows.filter((r: any) => r.g),
+      rec = rows.filter((r: any) => !r.g),
+      noise = diff.ocr_discrepancies || [];
+    return (
+      <table>
+        <thead>
+          <tr>
+            <th className="r">#</th>
+            <th>Status</th>
+            <th>Type</th>
+            <th>Kind</th>
+            <th className="w">Record</th>
+            <th>Field</th>
+            <th>Rev A</th>
+            <th>Rev B</th>
+            <th className="r">Box A</th>
+            <th className="r">Box B</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="grp">
+            <td colSpan={10}>
+              Geometry
+              <span>
+                {diff.aligned
+                  ? geo.length + " changes"
+                  : "withheld · alignment uncertain"}
+              </span>
+            </td>
+          </tr>
+          {geo.map(tr)}
+          <tr className="grp">
+            <td colSpan={10}>
+              Records<span>{rec.length} changes · old and new values</span>
+            </td>
+          </tr>
+          {rec.map(tr)}
+          {noise.length > 0 && (
+            <tr className="grp">
+              <td colSpan={10}>
+                Read differences on unchanged pixels
+                <span>{noise.length} · not counted as changes</span>
+              </td>
+            </tr>
+          )}
+          {noise.map((c: any) => (
+            <tr
+              key={"n" + c.source}
+              className="row"
+              onClick={() => openRecord(c.source)}
+            >
+              <td />
+              <td className="review">
+                <Status s="review" />
+              </td>
+              <td>Read differs</td>
+              <td>{c.kind}</td>
+              <td>
+                <button className="link" onClick={() => openRecord(c.source)}>
+                  View source
+                </button>
+              </td>
+              <td>{c.field}</td>
+              <td className="mono l">{c.old || "—"}</td>
+              <td className="mono l">{c.new || "—"}</td>
+              <td className="mono">{box3(c.a) || none}</td>
+              <td className="mono">{box3(c.b) || none}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   }
+  function recordsGrid() {
+    if (!current) return null;
+    if (current.state !== "done")
+      return (
+        <p className="empty">
+          Sheet {sheetLabel(current)} is being read. Its records are listed here
+          when the read completes.
+        </p>
+      );
+    if (!records.length)
+      return (
+        <p className="empty">
+          {query.trim()
+            ? "No matches. Try a different filter."
+            : "No records detected here. Use Add " +
+              (activeTab === "bom" ? "BOM row" : "field") +
+              " to mark one on the drawing."}
+        </p>
+      );
+    const was = (cs: any[] | undefined, field?: string) =>
+      (cs || [])
+        .filter((c) => !field || c.field === field)
+        .map((c) => (field ? "" : c.field + " ") + (c.old || "—"))
+        .join(", ");
+    const method = (r: any) =>
+      r.method === "Manual" ? "Manual" : r.version ? "Edited" : r.method;
+    if (activeTab === "bom")
+      return (
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th className="w">Name</th>
+              <th className="r">Qty</th>
+              <th>Material</th>
+              <th>Rev A value</th>
+              <th>Change</th>
+              <th>Status</th>
+              <th>Method</th>
+              <th className="r">Box {S}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {records.map(({ r, depth, kids }: any) => {
+              const cs = side === "b" ? changeOf.get(r.id) : undefined,
+                f = r.fields,
+                hit = (k: string) =>
+                  cs?.some((c) => c.field === k) ? " vb" : "";
+              return (
+                <tr key={r.id} {...trProps("r" + r.id)}>
+                  <td>
+                    <span
+                      className={"tree" + (depth ? " child" : "")}
+                      style={{ marginLeft: depth * 14 }}
+                    >
+                      {kids && (
+                        <button
+                          className="tw"
+                          aria-expanded={!closed.has(r.id)}
+                          aria-label={"Item " + f.item + " sub-items"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const next = new Set(closed);
+                            if (!next.delete(r.id)) next.add(r.id);
+                            setClosed(next);
+                          }}
+                        >
+                          <I n="caret" />
+                        </button>
+                      )}
+                      <span className="mono">{f.item}</span>
+                    </span>
+                  </td>
+                  <td>
+                    {f.name}
+                    {cloudRows[r.id] && (
+                      <span className="muted">
+                        {" "}
+                        · Gemini · {cloudRows[r.id].name} · Qty{" "}
+                        {cloudRows[r.id].qty}
+                      </span>
+                    )}
+                  </td>
+                  <td className={"mono" + hit("qty")}>{f.qty}</td>
+                  <td className={hit("material").trim()}>{f.material}</td>
+                  <td className={"mono l" + (cs ? " va" : "")}>{was(cs)}</td>
+                  {changeCell(cs)}
+                  {stCell(statusOf(r))}
+                  <td>{method(r)}</td>
+                  <td className="mono">{box3(r.box)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      );
+    const line = ({ r }: any) => {
+      const cs = side === "b" ? changeOf.get(r.id) : undefined,
+        k = Object.keys(r.fields)[0];
+      return (
+        <tr key={r.id} {...trProps("r" + r.id)}>
+          <td>{k}</td>
+          <td>{r.kind === "title" ? "title" : r.detail?.type || "callout"}</td>
+          <td className={"mono l" + (cs ? " vb" : "")}>{r.fields[k]}</td>
+          <td className={"mono l" + (cs ? " va" : "")}>{was(cs, k)}</td>
+          {changeCell(cs)}
+          {stCell(statusOf(r))}
+          <td>{method(r)}</td>
+          <td className="mono">{box3(r.box)}</td>
+        </tr>
+      );
+    };
+    const title = records.filter(({ r }: any) => r.kind === "title"),
+      call = records.filter(({ r }: any) => r.kind !== "title");
+    return (
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th className="w">Value</th>
+            <th>Rev A value</th>
+            <th>Change</th>
+            <th>Status</th>
+            <th>Method</th>
+            <th className="r">Box {S}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {title.length > 0 && (
+            <tr className="grp">
+              <td colSpan={8}>
+                Title block<span>{title.length} fields</span>
+              </td>
+            </tr>
+          )}
+          {title.map(line)}
+          {call.length > 0 && (
+            <tr className="grp">
+              <td colSpan={8}>
+                Callouts<span>{call.length} fields · with type</span>
+              </td>
+            </tr>
+          )}
+          {call.map(line)}
+        </tbody>
+      </table>
+    );
+  }
+  function historyGrid() {
+    if (!history.length)
+      return (
+        <p className="empty">
+          No corrections yet. Select a record, choose Correct value and save to
+          start the history.
+        </p>
+      );
+    return (
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Reviewer</th>
+            <th>Source</th>
+            <th>Field</th>
+            <th>Old</th>
+            <th>New</th>
+            <th className="w">Reason</th>
+            <th>Open</th>
+          </tr>
+        </thead>
+        <tbody>
+          {history.flatMap((h: any) => {
+            const old = JSON.parse(h.old),
+              now = JSON.parse(h.new);
+            const changed = Object.keys(now).filter((k) => old[k] !== now[k]);
+            // Nothing changed: the reviewer accepted the reading as it stands.
+            return (changed.length ? changed : [""]).map((k) => (
+              <tr key={h.id + k} className="row">
+                <td className="mono l">{h.at}</td>
+                <td>{h.reviewer}</td>
+                <td>
+                  {h.source_name} · page {h.page + 1} · revision{" "}
+                  {rev(h.revision)?.label || h.revision}
+                </td>
+                <td>{k || keysOf(now).join(", ")}</td>
+                <td className={"mono l" + (k ? " va" : "")}>
+                  {k ? (old[k] ?? "Added") : Object.values(now).join(" / ")}
+                </td>
+                {k ? (
+                  <td className="mono l vb">{now[k]}</td>
+                ) : (
+                  <td>Confirmed as read</td>
+                )}
+                <td className="wrap">{h.reason}</td>
+                <td>
+                  <button className="link" onClick={() => openRecord(h.record)}>
+                    View source
+                  </button>
+                </td>
+              </tr>
+            ));
+          })}
+        </tbody>
+      </table>
+    );
+  }
+
+  function correction() {
+    if (form)
+      return (
+        <>
+          <div className="sh">
+            {form.mode === "add"
+              ? "Observation"
+              : form.mode === "confirm"
+                ? "Confirmation"
+                : "Correction"}
+          </div>
+          <form className="corr" id="form" noValidate onSubmit={save}>
+            {form.mode === "add" && form.kind !== "bom" && (
+              <>
+                <label htmlFor="fType">Field type</label>
+                <select
+                  id="fType"
+                  value={Object.keys(form.fields)[0]}
+                  onChange={(e) => {
+                    const key = e.target.value,
+                      fields = { [key]: Object.values(draft)[0] || "" };
+                    setForm({
+                      ...form,
+                      fields,
+                      kind: key === "text" ? "callout" : "title",
+                    });
+                    setDraft(fields);
+                  }}
+                >
+                  {["text", ...TITLE_KEYS].map((k) => (
+                    <option key={k} value={k}>
+                      {k === "text" ? "Dimension or note" : cap(k)}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            {keysOf(form.fields).map((k) => (
+              <React.Fragment key={k}>
+                <label htmlFor={"f-" + k}>{cap(k)}</label>
+                <input
+                  id={"f-" + k}
+                  name={k}
+                  className="mono"
+                  autoComplete="off"
+                  placeholder={form.mode === "add" ? "As printed" : " "}
+                  value={draft[k] ?? ""}
+                  onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+                />
+              </React.Fragment>
+            ))}
+            {cloudRows[form.id] && (
+              <p className="hint">
+                <b>Gemini suggestion · verify against crop</b>
+                <br />
+                {Object.values(cloudRows[form.id]).join(" / ")}{" "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => setDraft(cloudRows[form.id])}
+                >
+                  Copy to draft
+                </button>{" "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => setDraft(form.fields)}
+                >
+                  Reset
+                </button>
+              </p>
+            )}
+            {suggestion && suggestion.id === form.id && (
+              <p className="hint" role="status">
+                Unverified · {suggestion.text}
+              </p>
+            )}
+            {form.mode === "confirm" && (
+              <p className="hint">
+                Accept the reading as it stands. The value stays and the check
+                is recorded in History.
+              </p>
+            )}
+            <label htmlFor="fRev">Reviewer</label>
+            <input
+              id="fRev"
+              name="reviewer"
+              placeholder="Initial and surname"
+              autoComplete="off"
+              defaultValue={localStorage.engineer || ""}
+            />
+            <label htmlFor="fWhy">Reason</label>
+            <textarea
+              id="fWhy"
+              name="reason"
+              placeholder="What the print shows"
+            />
+            {formErr && (
+              <p className="err" role="alert">
+                {formErr}
+              </p>
+            )}
+            <div className="acts">
+              <button className="btn primary" disabled={busy}>
+                {form.mode === "add"
+                  ? "Save observation"
+                  : form.mode === "confirm"
+                    ? "Save confirmation"
+                    : "Save correction"}
+              </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => setForm(null)}
+              >
+                Cancel
+              </button>
+            </div>
+            {form.mode === "edit" &&
+              (services?.vision_configured ? (
+                <div className="acts">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={reading}
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          "Send only the selected region to Gemini for transcription?",
+                        )
+                      )
+                        return;
+                      setReading(true);
+                      api("vision/" + form.id, { method: "POST" })
+                        .then((r) => {
+                          if (r.state === "done")
+                            return setSuggestion({ id: form.id, text: r.text });
+                          setMsg(
+                            "Cloud reading queued, retrying in " +
+                              Math.ceil(r.retry_in) +
+                              " s",
+                          );
+                          setTimeout(
+                            () => load(project),
+                            (r.retry_in + 3) * 1000,
+                          );
+                        })
+                        .catch((e) => setFormErr(String(e.message)))
+                        .finally(() => setReading(false));
+                    }}
+                  >
+                    {reading ? "Reading crop…" : "Suggest from crop · cloud"}
+                  </button>
+                </div>
+              ) : (
+                services?.vision_configured === false && (
+                  <p className="hint">
+                    Set GEMINI_API_KEY in .env and refresh for optional cloud
+                    suggestions.
+                  </p>
+                )
+              ))}
+          </form>
+        </>
+      );
+    if (selRow?.g)
+      return (
+        <p className="note">Geometry changes carry no read value to correct.</p>
+      );
+    if (!selRec)
+      return <p className="note">No stored record to correct on this side.</p>;
+    return (
+      <div className="corr">
+        <button className="btn" id="bCorr" onClick={() => edit()}>
+          <span>
+            <u>C</u>orrect value
+          </span>
+        </button>
+        {!!selRec.flag && (
+          <button className="btn" onClick={() => edit("confirm")}>
+            Mark confirmed
+          </button>
+        )}
+        {current?.id === selRec.sheet && (
+          <button
+            className="btn"
+            aria-pressed={marking && anchorFor === selRec.id}
+            title="Drag a box around a further place on this sheet that shows the same value"
+            onClick={() => {
+              const on = !(marking && anchorFor === selRec.id);
+              setAnchorFor(on ? selRec.id : null);
+              setMarking(on);
+              setMsg(on ? "Drag a box around the further source region" : "");
+            }}
+          >
+            Add source region
+          </button>
+        )}
+      </div>
+    );
+  }
+  const fig = (s: any, sideName: string, shown: number[], own?: number[]) => (
+    <figure key={sideName}>
+      <Crop
+        sheet={s}
+        box={shown}
+        alt={"Source region on revision " + sideName}
+      />
+      <figcaption>
+        {sideName && (
+          <>
+            <b>{sideName}</b> ·{" "}
+          </>
+        )}
+        {s.source_name} · page {s.page + 1}
+        <span className="mono">
+          {own ? "box " + box3(own) : "no box, shown at box " + box3(shown)}
+        </span>
+      </figcaption>
+    </figure>
+  );
+  function properties() {
+    if (form?.mode === "add")
+      return (
+        <>
+          <div className="ph">
+            Properties{" "}
+            <span>new {form.kind === "bom" ? "BOM row" : "field"}</span>
+          </div>
+          <dl>
+            <dt>Sheet</dt>
+            <dd>
+              {S && S + " · "}
+              {current.source_name} · page {current.page + 1}
+            </dd>
+            <dt>Box</dt>
+            <dd className="mono">{box3(form.box)}</dd>
+          </dl>
+          <div className="sh">Evidence</div>
+          <div className="ev">{fig(current, S, form.box, form.box)}</div>
+          {correction()}
+        </>
+      );
+    if (selRow) {
+      const r = selRow;
+      // Geometry shows the same site on both revisions. Record boxes follow their own text.
+      const off = diff.offset || [0, 0],
+        shift = (box: number[], by: number) =>
+          box.map((v, i) => v + by * off[i % 2]),
+        ea = r.a || shift(r.b, -1),
+        eb = r.b || shift(r.a, 1);
+      return (
+        <>
+          <div className="ph">
+            Properties{" "}
+            <span>
+              change {r.n} of {rows.length}
+            </span>
+          </div>
+          <dl>
+            <dt>Status</dt>
+            <dd className={r.status === "review" ? "review" : ""}>
+              <Status s={r.status} />
+            </dd>
+            <dt>Kind</dt>
+            <dd>
+              {r.kind} · {r.type.toLowerCase()}
+            </dd>
+            <dt>Record</dt>
+            <dd>{r.record}</dd>
+            <dt>Field</dt>
+            <dd>{r.field}</dd>
+            <dt>Rev A</dt>
+            <dd className="mono va">{r.old || "—"}</dd>
+            <dt>Rev B</dt>
+            <dd className="mono vb">{r.new || "—"}</dd>
+            {r.meaning && (
+              <>
+                <dt>Meaning</dt>
+                <dd>{r.meaning}</dd>
+              </>
+            )}
+            <dt>Sheet</dt>
+            <dd>{cur.label || sheetLabel(b)}</dd>
+          </dl>
+          <div className="sh">Evidence</div>
+          <div
+            className="ev"
+            id="ev"
+            tabIndex={-1}
+            role="region"
+            aria-label="Source comparison"
+          >
+            {fig(a, "A", ea, r.a)}
+            {fig(b, "B", eb, r.b)}
+          </div>
+          {correction()}
+        </>
+      );
+    }
+    if (selRec) {
+      const r = selRec,
+        d = r.detail,
+        parent = current.records.find((x: any) => x.id === r.parent)?.fields,
+        hint = data.suggestions?.find((g: any) => g.record === r.id),
+        s = statusOf(r);
+      return (
+        <>
+          <div className="ph">
+            Properties{" "}
+            <span>
+              {r.kind === "bom" ? "BOM row" : r.kind}
+              {S && " · revision " + S}
+            </span>
+          </div>
+          <dl>
+            <dt>Status</dt>
+            <dd className={s === "review" ? "review" : ""}>
+              <Status s={s} />
+            </dd>
+            {keysOf(r.fields).map((k) => (
+              <React.Fragment key={k}>
+                <dt>{cap(k)}</dt>
+                <dd className="mono">{r.fields[k] || "—"}</dd>
+              </React.Fragment>
+            ))}
+            {d && (
+              <>
+                <dt>Type</dt>
+                <dd>{d.type}</dd>
+              </>
+            )}
+            {d?.nominal != null && (
+              <>
+                <dt>Limits</dt>
+                <dd className="mono">
+                  {[
+                    d.symbol,
+                    d.nominal,
+                    d.upper != null && "+" + d.upper,
+                    d.lower != null && d.lower,
+                    d.unit,
+                  ]
+                    .filter((v) => v || v === 0)
+                    .join(" ")}
+                </dd>
+              </>
+            )}
+            {(parent || r.fields.item?.includes(".")) && (
+              <>
+                <dt>Parent</dt>
+                <dd>
+                  {parent
+                    ? parent.item + " · " + parent.name
+                    : "unresolved · check item number"}
+                </dd>
+              </>
+            )}
+            <dt>Method</dt>
+            <dd>
+              {r.method}
+              {r.method !== "Manual" &&
+                " · original value · " +
+                  keysOf(r.original)
+                    .map((k) => r.original[k])
+                    .join(" / ")}
+            </dd>
+            {changeOf.get(r.id) && side === "b" && (
+              <>
+                <dt>Change</dt>
+                <dd>
+                  {changeOf
+                    .get(r.id)!
+                    .map(
+                      (c) => c.n + " · " + c.field + " was " + (c.old || "—"),
+                    )
+                    .join(", ")}
+                </dd>
+              </>
+            )}
+            {hint && (
+              <>
+                <dt>Cloud reading</dt>
+                <dd>
+                  {hint.state === "done"
+                    ? "unverified · " + hint.text
+                    : hint.state === "waiting"
+                      ? "queued"
+                      : hint.error || hint.state}
+                </dd>
+              </>
+            )}
+          </dl>
+          <div className="sh">Evidence</div>
+          <div className="ev" id="ev" tabIndex={-1}>
+            <figure>
+              <img alt="Original source region" src={"/api/crop/" + r.id} />
+              <figcaption>
+                {S && (
+                  <>
+                    <b>{S}</b> ·{" "}
+                  </>
+                )}
+                {current.source_name} · page {current.page + 1}
+                <span className="mono">box {box3(r.box)}</span>
+              </figcaption>
+            </figure>
+            {(r.anchors || []).map((x: any, i: number) => {
+              const s = sheets.find((s: any) => s.id === x.sheet);
+              return (
+                s && (
+                  <figure key={i}>
+                    <Crop
+                      sheet={s}
+                      box={x.box}
+                      alt={"Source region " + (i + 2)}
+                    />
+                    <figcaption>
+                      <b>Source {i + 2}</b> · {s.source_name} · page{" "}
+                      {s.page + 1}
+                      <span className="mono">box {box3(x.box)}</span>
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          act(
+                            api("records/" + r.id + "/anchors/" + i, {
+                              method: "DELETE",
+                            }),
+                            "Source region removed",
+                          )
+                        }
+                      >
+                        Remove source {i + 2}
+                      </button>
+                    </figcaption>
+                  </figure>
+                )
+              );
+            })}
+          </div>
+          {correction()}
+        </>
+      );
+    }
+    const summary = Object.entries(rc?.summary || {});
+    return (
+      <>
+        <div className="ph">
+          Properties <span>{left ? "comparison" : "single revision"}</span>
+        </div>
+        <dl>
+          <dt>Project</dt>
+          <dd>{project}</dd>
+          {left > 0 && (
+            <>
+              <dt>Rev A</dt>
+              <dd>{rev(left)?.name}</dd>
+            </>
+          )}
+          <dt>Rev {left ? "B" : ""}</dt>
+          <dd>{rev(right)?.name}</dd>
+          <dt>Imported</dt>
+          <dd className="mono">{rev(right)?.created.slice(0, 16)}</dd>
+          {cur && (
+            <>
+              <dt>Sheet</dt>
+              <dd>
+                {[a && "A page " + (a.page + 1), b && "B page " + (b.page + 1)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </dd>
+            </>
+          )}
+          {cur?.basis && (
+            <>
+              <dt>Paired by</dt>
+              <dd>{cur.basis}</dd>
+            </>
+          )}
+          {summary.map(([k, v]: any) => (
+            <React.Fragment key={k}>
+              <dt>{k}</dt>
+              <dd className="mono">{v}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+        <p className="note">
+          {left
+            ? "Counts cover every sheet pair. " +
+              (rc && !rc.complete
+                ? "Some sheets are not read, paired or aligned yet, so a missing change is not proof of no change. "
+                : "")
+            : ""}
+          Select a row in the grid or a box on the drawing to see its
+          properties, evidence and correction form.
+        </p>
+        {services?.vision_configured && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!!data.assist}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                if (
+                  enabled &&
+                  !confirm(
+                    "Send the crops of uncertain regions in this project to Gemini? Readings stay unverified until you save a correction.",
+                  )
+                )
+                  return;
+                act(
+                  api(
+                    "projects/" + encodeURIComponent(project) + "/assist",
+                    json("PUT", { enabled }),
+                  ),
+                  enabled ? "Cloud readings requested" : "Cloud readings off",
+                );
+              }}
+            />
+            Cloud readings for regions that need review
+          </label>
+        )}
+      </>
+    );
+  }
+
+  const done = sheets.filter((s: any) => s.state === "done").length;
+  const slow = sheets.find(
+    (s: any) => s.state !== "done" && s.state !== "failed",
+  );
+  const count = (id: string) =>
+    id === "changes"
+      ? rows.length
+      : id === "history"
+        ? history.length
+        : (current?.records || []).filter((r: any) =>
+            id === "bom" ? r.kind === "bom" : r.kind !== "bom",
+          ).length;
+  const sideSheets = (id: number) =>
+    sheets.filter((s: any) => s.revision === id);
+  const selText = selRow
+    ? "Change " +
+      selRow.n +
+      " of " +
+      rows.length +
+      " · " +
+      selRow.record +
+      " · " +
+      selRow.field +
+      " · " +
+      STATUS[selRow.status][1]
+    : selRec
+      ? recordLabel(selRec) + " · " + STATUS[statusOf(selRec)][1]
+      : "Nothing selected";
+  const notices =
+    services?.ocr === false ||
+    cur?.status === "confirm" ||
+    (diff && !diff.aligned) ||
+    (rc?.identical && left > 0) ||
+    sheets.some((s: any) => s.state === "failed");
+  const hold = (e: React.FocusEvent) => {
+    originRef.current = e.target as HTMLElement;
+  };
   return (
     <>
-      <header onFocusCapture={rememberFocus} inert={!!modal}>
-        <h1 className="logo">
-          <svg viewBox="0 0 36 36" aria-hidden="true" fill="currentColor">
-            <path d="M2 8 14 1h21L23 8z" />
-            <path d="M2 11h22v7H10v12l-8 5z" />
-            <path fill="#77a1ff" d="m27 11 8-5v7l-8 5zM13 21h11l-11 7z" />
-          </svg>
-          Folio
-        </h1>
-        <label className="picker project">
-          <FolderOpen />
-          <select
-            aria-label="Projects"
-            value={project}
-            onChange={(e) => open(e.target.value)}
-          >
-            {list.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <ChevronDown />
-        </label>
-        <div className="push" />
-        {services && (
-          <span
-            className="status"
-            title="Drawing files and review data are stored locally"
-          >
-            Local workspace
-          </span>
-        )}
-        <button
-          aria-label="STEP"
-          title="Inspect a STEP model"
-          onClick={() => setModal("model")}
-        >
-          <Box />
-          <span>STEP</span>
-        </button>
-        <button
-          className="outline"
-          aria-label="Export"
-          title="Export review"
-          disabled={!current || !!pending}
-          onClick={() => setModal("export")}
-        >
-          <Download />
-          <span>Export</span>
-        </button>
-        <button
-          className="primary"
-          aria-label="Import"
-          title="Import drawings"
-          onClick={() => setModal("import")}
-        >
-          <Upload />
-          <span>Import</span>
-        </button>
-      </header>
-      <main
-        onFocusCapture={rememberFocus}
-        inert={!!modal}
-        className={focus ? "focus" : ""}
-      >
-        <section aria-label="Drawing viewer">
-          <div className="toolbar">
-            <div className="revisions">
-              {[left, right].map((id, i) =>
-                !id ? null : (
-                  <React.Fragment key={i}>
-                    {i === 1 && !single && <ArrowRight />}
-                    <label
-                      className="picker file"
-                      title={revisions.find((r: any) => r.id === id)?.name}
-                    >
-                      <b>{i ? "B" : "A"}</b>
-                      <select
-                        aria-label={"Revision " + (i ? "B" : "A")}
-                        value={id}
-                        onChange={(e) => {
-                          setPair(
-                            i
-                              ? [left, +e.target.value]
-                              : [+e.target.value, right],
-                          );
-                          setSheetIndex(0);
-                          setOtherSheet(0);
-                        }}
-                      >
-                        {revisions.map((r: any) => (
-                          <option
-                            key={r.id}
-                            value={r.id}
-                            disabled={r.id === (i ? left : right)}
-                          >
-                            {r.name}
-                            {revisions.some(
-                              (x: any) => x.id !== r.id && x.name === r.name,
-                            )
-                              ? " · #" + r.id
-                              : ""}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown />
-                    </label>
-                  </React.Fragment>
-                ),
-              )}
-            </div>
-            {!single && (
-              <div className="seg">
-                {["Overlay", "Split", "A", "B"].map((t) => (
-                  <button
-                    key={t}
-                    disabled={
-                      t === "Overlay" && (blocked || diff?.aligned === false)
-                    }
-                    aria-pressed={actualMode === t}
-                    title={t.length === 1 ? "Revision " + t + " only" : t}
-                    onClick={() => {
-                      setMarking(false);
-                      setMode(t);
-                      if (
-                        activeTab !== "Changes" ||
-                        (t === "A" && !sel?.a) ||
-                        (t === "B" && !sel?.b)
-                      )
-                        setSelected(null);
-                    }}
-                  >
-                    {t === "Overlay" ? (
-                      <Layers />
-                    ) : t === "Split" ? (
-                      <Columns2 />
-                    ) : null}
-                    {t}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button
-              className="icon focusbtn"
-              aria-label={focus ? "Exit focus" : "Focus drawing"}
-              title={focus ? "Exit focus (Esc)" : "Focus drawing"}
-              onClick={() => setFocus(!focus)}
+      <div className="app" onFocusCapture={hold} inert={!!modal}>
+        <header className="bar">
+          <div className="proj">
+            <h1>Folio</h1>
+            <select
+              className="pick name"
+              aria-label="Projects"
+              value={project}
+              onChange={(e) => open(e.target.value)}
             >
-              {focus ? <Minimize /> : <Maximize />}
-            </button>
-          </div>
-          {blocked && !pending && (
-            <div className="warn">
-              Check the part and sheet IDs. They differ, repeat or are missing.{" "}
-              <button onClick={() => confirmPair(pairKey)}>Confirm pair</button>
-            </div>
-          )}
-          {current ? (
-            <Viewer
-              a={a}
-              b={b}
-              mode={actualMode}
-              blue={blue}
-              setBlue={setBlue}
-              indices={indices}
-              offset={diff?.offset}
-              marks={shown}
-              selected={sel}
-              onPick={pick}
-              marking={marking}
-              onRegion={addRegion}
-            />
-          ) : (
-            <div className="stage loading" role="status">
-              {err ? "Drawing unavailable" : "Opening workspace…"}
-            </div>
-          )}
-          <footer>
-            <button
-              className="icon"
-              title="Previous sheet"
-              disabled={num === 0}
-              onClick={() => page(num - 1)}
-            >
-              <ChevronLeft />
-            </button>
-            <span className="pagecount">
-              {number(num + 1)} <span>/ {number(group.length)}</span>
-            </span>
-            <button
-              className="icon"
-              title="Next sheet"
-              disabled={num + 1 >= group.length}
-              onClick={() => page(num + 1)}
-            >
-              <ChevronRight />
-            </button>
-            <div className="sheetgroup">
-              {[single ? C : A, ...(single ? [] : [C])].map((ss: any[], i) => (
-                <label className="picker" key={i}>
-                  <FileText />
+              {list.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+            {revisions.length > 2 ? (
+              [left, right].map((id, i) => (
+                <React.Fragment key={i}>
+                  {i === 1 && <I n="arrow" />}
                   <select
-                    aria-label={"Sheet " + i}
-                    value={i ? b?.id : num}
+                    className="pick rev"
+                    aria-label={"Revision " + (i ? "B" : "A")}
+                    value={id}
                     onChange={(e) => {
-                      if (i) setOtherSheet(+e.target.value);
-                      else {
-                        setSheetIndex(+e.target.value);
-                        setOtherSheet(0);
-                      }
+                      setPair(
+                        i ? [left, +e.target.value] : [+e.target.value, right],
+                      );
+                      reset();
                     }}
                   >
-                    {ss.map((s, j) => (
-                      <option key={s.id} value={i ? s.id : j}>
-                        {i || single ? "B" : "A"} · Sheet{" "}
-                        {sheetName(s) || number(j + 1)} / p{s.page + 1}
-                        {ss.some((x) => x.source_name !== ss[0].source_name)
-                          ? " · " + s.source_name
+                    {revisions.map((r: any) => (
+                      <option
+                        key={r.id}
+                        value={r.id}
+                        disabled={r.id === (i ? left : right)}
+                      >
+                        {(i ? "B" : "A") + " · " + r.name}
+                        {revisions.some(
+                          (x: any) => x.id !== r.id && x.name === r.name,
+                        )
+                          ? " · #" + r.id
                           : ""}
                       </option>
                     ))}
                   </select>
-                  <ChevronDown />
-                </label>
+                </React.Fragment>
+              ))
+            ) : left ? (
+              <span
+                className="pair"
+                aria-label="Revision A to revision B"
+                title={rev(left)?.name + " to " + rev(right)?.name}
+              >
+                A <I n="arrow" /> B
+              </span>
+            ) : null}
+          </div>
+          <button className="btn" onClick={() => setModal("import")}>
+            <span>
+              <u>I</u>mport
+            </span>
+          </button>
+          <button
+            className="btn"
+            disabled={!current || !!pending}
+            onClick={() => setModal("export")}
+          >
+            <span>
+              <u>E</u>xport report
+            </span>
+          </button>
+          <button
+            className="btn"
+            title="Inspect a STEP model"
+            onClick={() => setModal("model")}
+          >
+            STEP
+          </button>
+          <span className="sep" />
+          {!single && (
+            <div className="seg" role="group" aria-label="View">
+              {["overlay", "split", "a", "b"].map((v) => (
+                <button
+                  key={v}
+                  className="btn"
+                  disabled={v === "overlay" && !diff?.aligned}
+                  aria-pressed={actual === v}
+                  aria-label={
+                    v.length === 1
+                      ? "Revision " + v.toUpperCase() + " only"
+                      : undefined
+                  }
+                  onClick={() => show(v)}
+                >
+                  <span>
+                    <u>{v[0].toUpperCase()}</u>
+                    {v.slice(1)}
+                  </span>
+                </button>
               ))}
             </div>
-            <div className="push" />
-            <span className="part">
-              {pending ? pending + " processing" : part(current)}
-            </span>
-          </footer>
-        </section>
-        <aside>
-          <nav aria-label="Inspector">
-            {[...(single ? [] : ["Changes"]), "Fields", "BOM", "History"].map(
-              (t) => (
-                <button
-                  key={t}
-                  onClick={() => tabs(t)}
-                  aria-pressed={activeTab === t}
-                >
-                  {t === "Changes" ? (
-                    <GitCompare />
-                  ) : t === "Fields" ? (
-                    <FileSearch />
-                  ) : t === "History" ? (
-                    <History />
-                  ) : (
-                    <TableProperties />
-                  )}
-                  {t}
-                </button>
-              ),
-            )}
-          </nav>
-          <div
-            className="scroll"
-            role="region"
-            aria-label={activeTab + " list"}
-            tabIndex={0}
+          )}
+          {!single && <span className="sep" />}
+          <div className="seg" role="group" aria-label="Zoom">
+            <button
+              className="btn icon"
+              aria-label="Zoom out"
+              onClick={() => viewer.current?.zoom(0.8)}
+            >
+              <I n="minus" />
+            </button>
+            <span className="zoomv">{zoom}%</span>
+            <button
+              className="btn icon"
+              aria-label="Zoom in"
+              onClick={() => viewer.current?.zoom(1.25)}
+            >
+              <I n="plus" />
+            </button>
+          </div>
+          <button
+            className="btn"
+            aria-label="Fit drawing"
+            onClick={() => viewer.current?.fit()}
           >
-            {services?.ocr === false && (
-              <p role="status" className="warn">
-                Install Tesseract with English data for scans. Vector PDFs still
-                work.
-              </p>
-            )}
-            {pending > 0 && <p role="status">Processing {pending} sheets…</p>}
-            {sheets
-              .filter((s: any) => s.state === "failed")
-              .map((s: any) => (
+            <span>
+              <u>F</u>it
+            </span>
+          </button>
+          <button
+            className="btn"
+            aria-pressed={pins}
+            title="Show or hide the numbered boxes"
+            onClick={() => setPins(!pins)}
+          >
+            Boxes
+          </button>
+          <span className="sep" />
+          <label className="lab">
+            <span>
+              S<u>h</u>eet
+            </span>
+            <select
+              className="pick"
+              id="sheet"
+              value={Math.min(num, Math.max(0, entries.length - 1))}
+              onChange={(e) => {
+                reset();
+                setNum(+e.target.value);
+              }}
+            >
+              {entries.map((e: any, i: number) => (
+                <option key={i} value={i}>
+                  {e.label || sheetLabel(e.a || e.b)}
+                  {" · "}
+                  {e.status === "compared"
+                    ? e.regions.length + e.changes.length + " changes"
+                    : e.status === "single"
+                      ? e.b.source_name + " page " + (e.b.page + 1)
+                      : e.status === "confirm"
+                        ? "confirm pair"
+                        : e.status === "added"
+                          ? "only in B"
+                          : e.status === "removed"
+                            ? "only in A"
+                            : e.status === "failed"
+                              ? "not read"
+                              : "being read"}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!single && sideSheets(right).length > 1 && (
+            <label className="lab">
+              <span>B page</span>
+              <select
+                className="pick"
+                aria-label="Paired B sheet"
+                title="Choose the revision B sheet that belongs with this one. Your choice is kept."
+                value={b.id}
+                onChange={(e) => {
+                  setSel(null);
+                  setForm(null);
+                  act(
+                    api(
+                      "pairings",
+                      json("PUT", { a: a.id, b: +e.target.value }),
+                    ),
+                    "Sheet pair saved",
+                  );
+                }}
+              >
+                {sideSheets(right).map((s: any) => (
+                  <option key={s.id} value={s.id}>
+                    {s.page + 1} · sheet {sheetLabel(s)}
+                    {sideSheets(right).some(
+                      (x: any) => x.source_name !== s.source_name,
+                    )
+                      ? " · " + s.source_name
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </header>
+        <aside className="notices" aria-label="Notices" hidden={!notices}>
+          {services?.ocr === false && (
+            <p className="notice" role="status">
+              Install Tesseract with English data for scans. Vector PDFs still
+              work.
+            </p>
+          )}
+          {cur?.status === "confirm" && (
+            <p className="notice">
+              Check the part and sheet IDs of this pair. They differ, repeat or
+              are missing.
+              <button
+                className="btn"
+                onClick={() =>
+                  act(
+                    api("pairings", json("PUT", { a: a.id, b: b.id })),
+                    "Sheet pair confirmed",
+                  )
+                }
+              >
+                Confirm pair
+              </button>
+            </p>
+          )}
+          {diff && !diff.aligned && (
+            <p className="notice" role="status">
+              Alignment uncertain. Visual changes withheld. Record changes are
+              still listed.
+            </p>
+          )}
+          {rc?.identical && left > 0 && (
+            <p className="notice" role="status">
+              Both revisions hold the same files, so nothing can differ.
+            </p>
+          )}
+          {sheets
+            .filter((s: any) => s.state === "failed")
+            .map((s: any) => (
+              <p className="notice" key={s.id}>
+                {s.source_name} page {s.page + 1} could not be read after{" "}
+                {s.attempt} attempts · {s.error}
                 <button
-                  className="warn"
-                  key={s.id}
+                  className="btn"
                   onClick={() =>
-                    api("retry/" + s.id, { method: "POST" })
-                      .then(() => load(project))
-                      .catch(fail)
+                    act(
+                      api("retry/" + s.id, { method: "POST" }),
+                      "Reading again",
+                    )
                   }
                 >
-                  Sheet {s.id} · {s.error} <RefreshCw /> Retry
+                  Retry
                 </button>
-              ))}
-            {activeTab === "History" ? (
-              <>
-                <h2>Correction history</h2>
-                {!history.length && (
-                  <p>
-                    No corrections yet. Review a field or BOM item and save a
-                    correction to start the history.
-                  </p>
-                )}
-                {history.map((h: any) => (
-                  <article key={h.id}>
-                    <strong>{h.reviewer}</strong> · {h.at} UTC
-                    <div>
-                      {h.source_name} · page {h.page + 1} · revision{" "}
-                      {h.revision}
-                    </div>
-                    {Object.entries(JSON.parse(h.new))
-                      .filter(([k, v]) => JSON.parse(h.old)[k] !== v)
-                      .map(([k, v]: any) => (
-                        <div key={k}>
-                          {cap(k)} · {JSON.parse(h.old)[k] ?? "Added"} → {v}
-                        </div>
-                      ))}
-                    <p>{h.reason}</p>
-                    <button
-                      className="source"
-                      onClick={() => {
-                        const r = sheets
-                          .find((s: any) => s.id === h.sheet)
-                          ?.records.find((r: any) => r.id === h.record);
-                        if (r) {
-                          review(r);
-                        }
-                      }}
-                    >
-                      <FileText />
-                      View source
-                    </button>
-                  </article>
+              </p>
+            ))}
+        </aside>
+        <main
+          className="main"
+          style={{ "--gridh": gridh + "px" } as React.CSSProperties}
+        >
+          {current ? (
+            <Viewer
+              ref={viewer}
+              a={a}
+              b={b}
+              solo={!left}
+              view={actual}
+              diff={diff}
+              marks={extra.length ? [...marks, ...extra] : marks}
+              sel={sel}
+              onPick={pick}
+              marking={marking}
+              onRegion={addRegion}
+              onZoom={setZoom}
+              onCursor={setXY}
+            >
+              {waiting && waiting.state !== "failed" && (
+                <div className="notready" role="status">
+                  <div>
+                    <strong>
+                      <I n="flag" />
+                      {waiting.retry_in > 0 || waiting.attempt > 1
+                        ? "Sheet " +
+                          sheetLabel(waiting) +
+                          " · retrying in " +
+                          Math.ceil(waiting.retry_in) +
+                          " s, attempt " +
+                          Math.min(3, waiting.attempt + 1) +
+                          " of 3"
+                        : "Sheet " + sheetLabel(waiting) + " is being read"}
+                    </strong>
+                    <p>
+                      {waiting.source_name} page {waiting.page + 1}. Its records
+                      and changes are listed when the read completes.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </Viewer>
+          ) : (
+            <section className="stage empty" role="status">
+              {err ? "Drawing unavailable" : "Opening workspace…"}
+            </section>
+          )}
+          <aside className="props" aria-label="Properties">
+            {properties()}
+          </aside>
+          <div
+            className="handle"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize data grid"
+            aria-valuenow={gridh}
+            tabIndex={0}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              const el = e.currentTarget,
+                from = e.clientY,
+                h = gridh;
+              el.setPointerCapture(e.pointerId);
+              el.classList.add("drag");
+              const size = (v: number) =>
+                Math.max(100, Math.min(innerHeight - 260, v));
+              el.onpointermove = (m) => setGridh(size(h + from - m.clientY));
+              el.onpointerup = el.onlostpointercapture = () => {
+                el.classList.remove("drag");
+                el.onpointermove = null;
+              };
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+              e.preventDefault();
+              e.stopPropagation();
+              setGridh(
+                Math.max(
+                  100,
+                  Math.min(
+                    innerHeight - 260,
+                    gridh + (e.key === "ArrowUp" ? 24 : -24),
+                  ),
+                ),
+              );
+            }}
+          />
+          <section className="gridpane" aria-label="Data">
+            <div className="tabs">
+              <div role="tablist" style={{ display: "contents" }}>
+                {[
+                  ...(single ? [] : [["changes", "Changes"]]),
+                  ["bom", "BOM"],
+                  ["fields", "Fields"],
+                  ["history", "History"],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    className="tab"
+                    role="tab"
+                    aria-selected={activeTab === id}
+                    onClick={() => tabs(id)}
+                  >
+                    {label} <span className="mono">{count(id)}</span>
+                  </button>
                 ))}
-              </>
-            ) : (
-              <>
-                <h2>
-                  {activeTab === "Changes"
-                    ? "Revision changes"
-                    : activeTab === "BOM"
-                      ? "Bill of materials"
-                      : "Drawing fields"}{" "}
-                  <em>{marks.length}</em>
-                  {activeTab === "Changes" && !!shown.length && (
-                    <span className="step">
-                      <button
-                        className="icon"
-                        title="Previous change (↑)"
-                        onClick={() => step(-1)}
-                      >
-                        <ArrowUp />
-                      </button>
-                      <button
-                        className="icon"
-                        title="Next change (↓)"
-                        onClick={() => step(1)}
-                      >
-                        <ArrowDown />
-                      </button>
+              </div>
+              {(activeTab === "bom" || activeTab === "fields") && (
+                <div className="tools">
+                  {S && <span>Revision {S}</span>}
+                  {marking && (
+                    <span role="status">
+                      Drag a box around the missing information on the drawing.
                     </span>
                   )}
-                </h2>
-                {activeTab === "Changes" ? (
-                  <>
-                    {diff?.ocr_discrepancies?.length > 0 && (
-                      <details>
-                        <summary>
-                          {diff.ocr_discrepancies.length} OCR differences on
-                          unchanged pixels
-                        </summary>
-                        <p>
-                          Excluded from revision counts. Check the source crops
-                          below.
-                        </p>
-                        {diff.ocr_discrepancies.map((c: any) => (
-                          <button
-                            key={c.source}
-                            className="source"
-                            onClick={() => {
-                              const r = [...a.records, ...b.records].find(
-                                (r) => r.id === c.source,
-                              );
-                              if (r) {
-                                setDraft(r.fields);
-                                setEditing(r);
-                                setSuggestion(null);
-                                setModal("edit");
-                              }
-                            }}
-                          >
-                            {c.a ? "A" : "B"} · {c.old || c.new}
-                          </button>
-                        ))}
-                      </details>
-                    )}
-                    {diff && !diff.aligned && (
-                      <p className="warn">
-                        Alignment uncertain. Visual changes withheld.
-                      </p>
-                    )}
-                    <p>
-                      {diff
-                        ? diff.regions.length +
-                          " visual · " +
-                          diff.changes.length +
-                          " record changes"
-                        : blocked
-                          ? "Select and confirm the matching sheets."
-                          : "Waiting for comparison…"}
-                    </p>
-                    {diff && (
-                      <div className="filters">
-                        {["All changes", "Geometry", "Records"].map((f) => (
-                          <button
-                            key={f}
-                            aria-pressed={filter === f}
-                            onClick={() => {
-                              setFilter(f);
-                              setSelected(null);
-                            }}
-                          >
-                            {f}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <p>
-                      Revision {mode === "A" ? "A" : "B"} · Select a field to
-                      review
-                    </p>
-                    {current?.state === "done" && (
-                      <>
-                        <button
-                          className="source"
-                          aria-pressed={marking}
-                          onClick={() => {
-                            if (!marking && mode !== "A" && !single)
-                              setMode("B");
-                            setMarking(!marking);
-                          }}
-                        >
-                          <Plus />
-                          {marking
-                            ? "Cancel selection"
-                            : activeTab === "BOM"
-                              ? "Add BOM row"
-                              : "Add field"}
-                        </button>
-                        {marking && (
-                          <p role="status">
-                            Drag a box around the missing information on the
-                            drawing.
-                          </p>
-                        )}
-                      </>
-                    )}
-                    {activeTab === "BOM" &&
-                      services?.vision_configured &&
-                      records.some((r: any) => r.method === "Table OCR") && (
-                        <button
-                          type="button"
-                          disabled={reading}
-                          onClick={async () => {
-                            if (
-                              !confirm(
-                                "Send only the detected parts-table rows to Gemini? Suggestions remain separate until you save a correction.",
-                              )
-                            )
-                              return;
-                            setReading(true);
-                            try {
-                              const result = await api("table/" + current.id, {
-                                method: "POST",
-                              });
-                              setRows((old) => ({ ...old, ...result }));
-                            } catch (e) {
-                              fail(e);
-                            } finally {
-                              setReading(false);
-                            }
-                          }}
-                        >
-                          {reading
-                            ? "Reading table…"
-                            : "Check table with Gemini"}
-                        </button>
-                      )}
-                    <div className="search">
-                      <Search />
-                      <input
-                        type="search"
-                        placeholder="Filter records"
-                        aria-label="Filter"
-                        value={query}
-                        onChange={(e) => {
-                          setQuery(e.target.value);
-                          setSelected(null);
-                        }}
-                      />
-                    </div>
-                  </>
-                )}
-                {shown.map((m: any, index: number) => {
-                  const i = indices.get(m)!;
-                  const f = m.r?.fields,
-                    field = m.field,
-                    Icon =
-                      m.type === "Added"
-                        ? Plus
-                        : m.type === "Removed"
-                          ? Minus
-                          : m.type === "Moved"
-                            ? Move
-                            : field
-                              ? ScanLine
-                              : Pencil;
-                  const box = m.b || m.a;
-                  const location = box
-                    ? ["Upper", "Center", "Lower"][
-                        Math.min(2, Math.floor((box[1] + box[3]) * 1.5))
-                      ] +
-                      " " +
-                      ["left", "middle", "right"][
-                        Math.min(2, Math.floor((box[0] + box[2]) * 1.5))
-                      ]
-                    : "";
-                  return (
-                    <React.Fragment key={i}>
-                      {activeTab === "Changes" &&
-                        (index === 0 || i === diff.regions.length) && (
-                          <h3>
-                            {field ? "Record changes" : "Geometry"}{" "}
-                            <span>
-                              {field
-                                ? diff.changes.length
-                                : diff.regions.length}
-                            </span>
-                          </h3>
-                        )}
+                  {activeTab === "bom" &&
+                    services?.vision_configured &&
+                    current?.records.some(
+                      (r: any) => r.method === "Table OCR",
+                    ) && (
                       <button
-                        aria-pressed={sel === m}
-                        className={
-                          "row " +
-                          (sel === m ? "selected " : "") +
-                          (m.type || "")
-                        }
-                        onClick={() => pick(m)}
+                        className="btn"
+                        disabled={reading}
+                        onClick={async () => {
+                          if (
+                            !confirm(
+                              "Send only the detected parts-table rows to Gemini? Suggestions remain separate until you save a correction.",
+                            )
+                          )
+                            return;
+                          setReading(true);
+                          try {
+                            const result = await api("table/" + current.id, {
+                              method: "POST",
+                            });
+                            setRows((old) => ({ ...old, ...result }));
+                          } catch (e) {
+                            fail(e);
+                          } finally {
+                            setReading(false);
+                          }
+                        }}
                       >
-                        <span className="badge">{f?.item || i + 1}</span>
-                        <div>
-                          <strong>{m.label}</strong>
-                          {field ? (
-                            <small>
-                              {m.kind === "bom" ? cap(field) + " · " : ""}
-                              {m.type !== "Changed" ? m.type + " · " : ""}
-                              {m.old || "—"} → {m.new || "—"}
-                            </small>
-                          ) : f ? (
-                            <small>
-                              {f.item
-                                ? "Qty " + f.qty + " · " + f.material
-                                : (Object.values(f)[0] as string)}{" "}
-                              ·{" "}
-                              {m.r.method === "Manual"
-                                ? "Manual"
-                                : m.r.version
-                                  ? "Edited"
-                                  : m.r.method}
-                              {m.r.flag ? " · Verify" : ""}
-                              {cloudRows[m.r.id] && (
-                                <small>
-                                  Gemini · {cloudRows[m.r.id].name} · Qty{" "}
-                                  {cloudRows[m.r.id].qty}
-                                </small>
-                              )}
-                            </small>
-                          ) : (
-                            <small>
-                              {location.replace("Center middle", "Center")} ·{" "}
-                              {m.type === "Moved"
-                                ? "A → B"
-                                : m.a
-                                  ? "Revision A"
-                                  : "Revision B"}
-                            </small>
-                          )}
-                        </div>
-                        {!field && !f ? (
-                          <>
-                            <Detail box={m.b || m.a} sheet={m.b ? b : a} />
-                            <ChevronRight />
-                          </>
-                        ) : (
-                          <Icon />
-                        )}
+                        {reading ? "Reading table…" : "Check table with Gemini"}
                       </button>
-                      {sel === m && activeTab === "Changes" && (m.a || m.b) && (
-                        <Evidence
-                          a={a}
-                          b={b}
-                          offset={diff?.offset}
-                          m={m}
-                          onReview={review}
-                        />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-                {!shown.length && !!marks.length && (
-                  <p className="empty">No matches. Try a different filter.</p>
-                )}
-                {diff && activeTab === "Changes" && !marks.length && (
-                  <p className="empty">
-                    <CircleCheck /> No changes detected
-                    {!diff.aligned ? " in records" : ""}.
-                  </p>
-                )}
-                {!marks.length && !pending && activeTab !== "Changes" && (
-                  <p>No records detected here. Mark a region to add one.</p>
-                )}
-              </>
-            )}
-          </div>
-        </aside>
-      </main>
+                    )}
+                  {current?.state === "done" && (
+                    <button
+                      className="btn"
+                      aria-pressed={marking}
+                      onClick={() => {
+                        setForm(null);
+                        setSel(null);
+                        setAnchorFor(null);
+                        setMarking(!marking);
+                      }}
+                    >
+                      {marking
+                        ? "Cancel selection"
+                        : activeTab === "bom"
+                          ? "Add BOM row"
+                          : "Add field"}
+                    </button>
+                  )}
+                  <input
+                    className="field"
+                    type="search"
+                    placeholder="Filter records"
+                    aria-label="Filter"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setSel(null);
+                      setForm(null);
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+            <div
+              className="gridwrap"
+              id="gridwrap"
+              tabIndex={0}
+              role="tabpanel"
+              aria-label={cap(activeTab) + " list"}
+            >
+              {activeTab === "changes"
+                ? changesGrid()
+                : activeTab === "history"
+                  ? historyGrid()
+                  : recordsGrid()}
+            </div>
+          </section>
+        </main>
+        <footer className="status">
+          <span>
+            {done} of {sheets.length} sheets read
+          </span>
+          {slow && (
+            <span className="warn">
+              <I n="flag" />
+              {slow.retry_in > 0 || slow.attempt > 1
+                ? "Sheet " +
+                  sheetLabel(slow) +
+                  " · retrying in " +
+                  Math.ceil(slow.retry_in) +
+                  " s, attempt " +
+                  Math.min(3, slow.attempt + 1) +
+                  " of 3"
+                : "Sheet " + sheetLabel(slow) + " is being read"}
+            </span>
+          )}
+          <span className="cur" role="status">
+            {selText}
+          </span>
+          {err && !modal ? (
+            <span className="grow bad" role="alert">
+              {err}
+            </span>
+          ) : (
+            <span className="grow" role="status">
+              {msg}
+            </span>
+          )}
+          <span className="hints">
+            <kbd>Up</kbd>
+            <kbd>Down</kbd> row <kbd>Enter</kbd> evidence <kbd>C</kbd> correct{" "}
+            <kbd>Esc</kbd> close
+          </span>
+          <span className="rd xy">{xy || "x 0.000  y 0.000"}</span>
+          <span className="rd">{zoom}%</span>
+        </footer>
+      </div>
       {modal && (
         <div
           className="shade"
@@ -1177,208 +2093,47 @@ function App() {
           }}
         >
           <div
+            className="dialog"
             role="dialog"
             aria-modal="true"
             aria-label={
               modal === "import"
                 ? "Import drawings"
                 : modal === "export"
-                  ? "Export review"
-                  : modal === "model"
-                    ? "STEP inspection"
-                    : (modal === "add" ? "Add " : "Review ") +
-                      (editing.kind === "bom" ? "item" : "field")
+                  ? "Export report"
+                  : "STEP inspection"
             }
           >
             <form
-              onSubmit={
-                modal === "model" || modal === "export"
-                  ? (e) => e.preventDefault()
-                  : submit
-              }
+              onSubmit={modal === "import" ? submit : (e) => e.preventDefault()}
               tabIndex={-1}
             >
-              <button
-                type="button"
-                className="close"
-                disabled={busy}
-                aria-label="Close"
-                onClick={() => setModal("")}
-              >
-                <X />
-              </button>
-              {modal === "edit" || modal === "add" ? (
+              <h2 className="ph">
+                {modal === "import"
+                  ? "Import drawings"
+                  : modal === "export"
+                    ? "Export report"
+                    : "STEP inspection"}
+                <button
+                  type="button"
+                  className="btn icon"
+                  disabled={busy}
+                  aria-label="Close"
+                  onClick={() => setModal("")}
+                >
+                  <I n="x" />
+                </button>
+              </h2>
+              {modal === "import" ? (
                 <>
-                  <h2>
-                    {modal === "add" ? "Add" : "Review"}{" "}
-                    {editing.kind === "bom" ? "item" : "field"}
-                  </h2>
                   <p>
-                    {
-                      sheets.find((s: any) => s.id === editing.sheet)
-                        ?.source_name
-                    }{" "}
-                    · page{" "}
-                    {1 + sheets.find((s: any) => s.id === editing.sheet)?.page}
-                  </p>
-                  {modal === "add" && editing.kind !== "bom" && (
-                    <label>
-                      Field type
-                      <select
-                        value={Object.keys(editing.fields)[0]}
-                        onChange={(e) => {
-                          const key = e.target.value;
-                          const fields = {
-                            [key]: Object.values(draft)[0] || "",
-                          };
-                          setEditing({
-                            ...editing,
-                            fields,
-                            kind: key === "text" ? "callout" : "title",
-                          });
-                          setDraft(fields);
-                        }}
-                      >
-                        {[
-                          "text",
-                          "part",
-                          "revision",
-                          "material",
-                          "scale",
-                          "units",
-                          "author",
-                          "date",
-                          "sheet",
-                          "drawing",
-                        ].map((k) => (
-                          <option key={k} value={k}>
-                            {k === "text" ? "Dimension or note" : cap(k)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {modal === "edit" && (
-                    <>
-                      <img
-                        alt="Original source region"
-                        src={"/api/crop/" + editing.id}
-                        style={{
-                          marginTop: 16,
-                          width: "100%",
-                          objectFit: "contain",
-                          maxHeight: 110,
-                          border: "1px solid #dce2e8",
-                        }}
-                      />
-                      <p>
-                        {editing.method === "Manual"
-                          ? "Manually marked on this sheet"
-                          : editing.method +
-                            " · Original value · " +
-                            Object.values(editing.original).join(" / ")}
-                      </p>
-                      {cloudRows[editing.id] && (
-                        <div className="proposal">
-                          <strong>
-                            Gemini suggestion · verify against crop
-                          </strong>
-                          <p>
-                            {Object.values(cloudRows[editing.id]).join(" / ")}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setDraft(cloudRows[editing.id])}
-                          >
-                            Copy to draft
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDraft(editing.fields)}
-                          >
-                            Reset
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                  {Object.entries(editing.fields).map(([k, v]: any) => (
-                    <label key={k}>
-                      {cap(k)}
-                      <input
-                        name={k}
-                        value={draft[k] ?? v}
-                        onChange={(e) =>
-                          setDraft({ ...draft, [k]: e.target.value })
-                        }
-                      />
-                    </label>
-                  ))}
-                  {modal === "edit" &&
-                    services?.vision_configured === false && (
-                      <p>
-                        Set GEMINI_API_KEY in .env and refresh for optional
-                        cloud suggestions.
-                      </p>
-                    )}
-                  {modal === "edit" && services?.vision_configured && (
-                    <button
-                      type="button"
-                      disabled={reading}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            "Send only the selected region to Gemini for transcription?",
-                          )
-                        ) {
-                          setReading(true);
-                          api("vision/" + editing.id, { method: "POST" })
-                            .then((r) =>
-                              setSuggestion({ id: editing.id, text: r.text }),
-                            )
-                            .catch(fail)
-                            .finally(() => setReading(false));
-                        }
-                      }}
-                    >
-                      <Sparkles />
-                      {reading ? "Reading crop…" : "Suggest from crop · cloud"}
-                    </button>
-                  )}
-                  {suggestion && suggestion.id === editing.id && (
-                    <p>Unverified · {suggestion.text}</p>
-                  )}
-                  <label>
-                    Reviewer
-                    <input
-                      required
-                      name="reviewer"
-                      defaultValue={localStorage.engineer || "Local reviewer"}
-                    />
-                  </label>
-                  <label>
-                    Reason
-                    <input
-                      required
-                      name="reason"
-                      defaultValue="Checked against source"
-                    />
-                  </label>
-                  <button className="primary" disabled={busy}>
-                    <Check />
-                    {modal === "add" ? "Save observation" : "Save correction"}
-                  </button>
-                </>
-              ) : modal === "import" ? (
-                <>
-                  <h2>Import drawings</h2>
-                  <p>
-                    PDF, PNG or JPEG · up to 50 sheets and 100 MB per revision.
-                    Use an existing project name to append revisions.
+                    PDF, SVG, PNG, JPEG or TIFF · up to 50 sheets and 100 MB per
+                    revision. Use an existing project name to append revisions.
                   </p>
                   <label>
                     Project
                     <input
+                      type="text"
                       list="project-options"
                       required
                       name="project"
@@ -1390,24 +2145,47 @@ function App() {
                       <option key={x} value={x} />
                     ))}
                   </datalist>
-                  <RevisionInput />
-                  <RevisionInput second />
-                  <button className="primary" disabled={busy}>
-                    {busy ? "Uploading…" : "Analyze drawings"} <ArrowRight />
-                  </button>
-                  <button type="button" onClick={() => demo().catch(fail)}>
-                    Load fresh example
-                  </button>
+                  {["first", "second"].map((name) => (
+                    <label key={name}>
+                      {name === "first"
+                        ? "First revision"
+                        : "Second revision (optional)"}
+                      <input
+                        type="file"
+                        name={name}
+                        required={name === "first"}
+                        accept=".pdf,.svg,.png,.jpg,.jpeg,.tif,.tiff"
+                        multiple
+                      />
+                    </label>
+                  ))}
+                  {err && (
+                    <p className="err" role="alert">
+                      {err}
+                    </p>
+                  )}
+                  <div className="acts">
+                    <button className="btn primary" disabled={busy}>
+                      {busy ? "Uploading…" : "Analyze drawings"}
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => demo().catch(fail)}
+                    >
+                      Load fresh example
+                    </button>
+                  </div>
                 </>
               ) : modal === "export" ? (
                 <>
-                  <h2>Export review</h2>
                   <p>Includes unverified findings and saved corrections.</p>
-                  {blocked ? (
+                  {cur?.status === "confirm" ? (
                     <p>Confirm the selected pair before exporting.</p>
                   ) : (
                     ["json", "csv", "html"].map((fmt) => (
                       <a
+                        className="btn"
                         key={fmt}
                         href={
                           "/api/export/" +
@@ -1417,19 +2195,16 @@ function App() {
                           "?a=" +
                           (a?.id || 0) +
                           "&b=" +
-                          (b?.id || 0) +
-                          "&confirmed=" +
-                          verified
+                          (b?.id || 0)
                         }
                         download
                       >
-                        <Download />
                         {fmt === "csv"
                           ? "Bill of materials"
                           : fmt === "html"
                             ? "Current comparison"
-                            : "Project and audit log"}{" "}
-                        · {fmt.toUpperCase()}
+                            : "Project and audit log"}
+                        <span className="mono">{fmt.toUpperCase()}</span>
                       </a>
                     ))
                   )}
@@ -1442,17 +2217,6 @@ function App() {
             </form>
           </div>
         </div>
-      )}
-      {err && (
-        <button
-          aria-live="assertive"
-          className="error"
-          onClick={() => setError("")}
-        >
-          <AlertCircle />
-          {err}
-          <X />
-        </button>
       )}
     </>
   );

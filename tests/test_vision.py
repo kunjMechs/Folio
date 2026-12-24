@@ -40,7 +40,7 @@ def test_bad_vision_responses():
 
     for result in ["{}", '{"text":false}', '{"text":""}']:
 
-        def bad(r):
+        def bad(r, result=result):
             return httpx.Response(
                 200, json={"candidates": [{"content": {"parts": [{"text": result}]}}]}
             )
@@ -61,15 +61,12 @@ def test_offline_crop(client, monkeypatch):
     assert client.post("/api/vision/" + str(rec["id"])).status_code == 503
 
 
-from test_import import client as client
-
-
 def test_table_validation():
     import pytest
 
     from app.vision import read_table
 
-    row = dict(item="1", name="Plate", material="Steel", qty="2")
+    row = {"item": "1", "name": "Plate", "material": "Steel", "qty": "2"}
     seen = []
 
     def respond(req):
@@ -132,7 +129,8 @@ def test_table_route(client, monkeypatch):
         calls.append(n)
         assert crop.startswith(b"\x89PNG")
         return [
-            dict(item=str(i), name="New", qty="10", material="Alloy") for i in range(n)
+            {"item": str(i), "name": "New", "qty": "10", "material": "Alloy"}
+            for i in range(n)
         ]
 
     monkeypatch.setattr(vision, "read_table", read)
@@ -150,7 +148,7 @@ def test_retry_budget_and_long_wait():
     for status, delay, expected in [(503, 0, [1, 2]), (429, 120, [])]:
         pauses = []
 
-        def handler(request):
+        def handler(request, status=status, delay=delay):
             return httpx.Response(status, headers={"Retry-After": str(delay)})
 
         with pytest.raises(ValueError, match="Provider busy"):
@@ -158,3 +156,41 @@ def test_retry_budget_and_long_wait():
                 b"crop", "key", "model", httpx.MockTransport(handler), pauses.append
             )
         assert pauses == expected
+
+
+def test_transient_connection_failure_does_not_lose_the_request():
+    calls = []
+    delays = []
+
+    def handler(req):
+        calls.append(req.content)
+        if len(calls) == 1:
+            raise httpx.ReadError("Connection lost", request=req)
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": '{"text":"S-4"}'}]}}]},
+        )
+
+    assert (
+        suggest(b"crop", "key", "model", httpx.MockTransport(handler), delays.append)
+        == "S-4"
+    )
+    assert delays == [1] and calls[0] == calls[1]
+
+
+def test_throttle_date_is_respected(monkeypatch):
+    import pytest
+
+    from app import vision
+
+    monkeypatch.setattr(vision.time, "time", lambda: 0)
+
+    def handler(req):
+        return httpx.Response(
+            429, headers={"Retry-After": "Thu, 01 Jan 1970 00:01:30 GMT"}
+        )
+
+    delays = []
+    with pytest.raises(ValueError, match="Provider busy"):
+        suggest(b"crop", "key", "model", httpx.MockTransport(handler), delays.append)
+    assert not delays

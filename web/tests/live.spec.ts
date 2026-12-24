@@ -3,19 +3,25 @@ test("live Gemini · synthetic crop", async ({ page }) => {
   test.skip(process.env.FOLIO_LIVE !== "1", "Explicit opt-in only");
   test.setTimeout(150000);
   await page.goto("/");
-  await expect(page.getByText("Socket cap screw").first()).toBeVisible({
-    timeout: 15000,
-  });
-  await page.getByText("Import", { exact: true }).click();
+  await page
+    .getByLabel("Projects", { exact: true })
+    .selectOption({ label: "Fixture plate" });
+  await expect(page.getByRole("tab", { name: /^Changes/ })).toContainText(
+    "10",
+    { timeout: 15000 },
+  );
+  await page.getByRole("button", { name: "Import", exact: true }).click();
   await page.getByLabel("Project", { exact: true }).fill("Tolerance check");
   await page
     .getByLabel("First revision")
     .setInputFiles("../samples/Scan-B.png");
   await page.getByText("Analyze drawings").click();
   await page
-    .getByText(/Ø12 ±0.05/)
+    .locator("tr.row")
+    .filter({ hasText: /Ø12 ±0.05/ })
     .first()
     .click();
+  await page.getByRole("button", { name: "Correct value" }).click();
   page.once("dialog", (d) => d.accept());
   const reply = page.waitForResponse((r) => r.url().includes("/api/vision/"), {
     timeout: 130000,
@@ -34,16 +40,20 @@ test("live Gemini · public valve table with explicit opt-in", async ({
   );
   test.setTimeout(180000);
   await page.goto("/");
-  await expect(page.getByText("Socket cap screw").first()).toBeVisible({
-    timeout: 15000,
-  });
-  await page.getByText("Import", { exact: true }).click();
+  await page
+    .getByLabel("Projects", { exact: true })
+    .selectOption({ label: "Fixture plate" });
+  await expect(page.getByRole("tab", { name: /^Changes/ })).toContainText(
+    "10",
+    { timeout: 15000 },
+  );
+  await page.getByRole("button", { name: "Import", exact: true }).click();
   await page.getByLabel("Project", { exact: true }).fill("Valve review");
   await page
     .getByLabel("First revision")
     .setInputFiles("../.work/industry/Valve-p106.pdf");
   await page.getByText("Analyze drawings").click();
-  await page.getByRole("button", { name: "BOM", exact: true }).click();
+  await page.getByRole("tab", { name: /^BOM/ }).click();
   page.once("dialog", (d) => d.accept());
   const reply = page.waitForResponse((r) => r.url().includes("/api/table/"), {
     timeout: 160000,
@@ -68,16 +78,19 @@ test("live Gemini · public valve table with explicit opt-in", async ({
     "of 20",
   );
   await page
-    .getByText(/Gemini ·/)
+    .locator("tr.row")
+    .filter({ hasText: /Gemini ·/ })
     .first()
     .click();
+  await page.getByRole("button", { name: "Correct value" }).click();
   await page.getByText("Copy to draft").click();
   await expect(page.getByLabel("Qty", { exact: true })).toHaveValue(
     results[0].qty,
   );
-  await page.getByLabel("Close", { exact: true }).click();
-  await page.getByText("History", { exact: true }).click();
-  await expect(
-    page.getByText("Saved corrections will appear here."),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("tab", { name: /^History/ }).click();
+  await expect(page.getByText(/No corrections yet/)).toBeVisible();
+  await expect(page.locator("tr.row")).toHaveCount(0);
+  const snapshot = await page.request.get("/api/projects/Valve%20review");
+  expect((await snapshot.json()).history).toEqual([]);
 });

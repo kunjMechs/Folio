@@ -32,6 +32,9 @@ def main():
     from app.api import app, health
 
     store.init()
+    resumed = store.recover()
+    if resumed:
+        print(f"Resuming {resumed} interrupted sheet(s).", flush=True)
     if not health()["ocr"]:
         print(
             "Tesseract English data unavailable. Vector examples work. Install Tesseract for scans.",
@@ -63,6 +66,8 @@ if __name__ == "__main__":
                 main()
         else:
             main()
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
     except psycopg.OperationalError as exc:
         raise SystemExit(
             "Cannot connect to PostgreSQL. Start the server and check the folio database and FOLIO_DATABASE_URL."

@@ -89,9 +89,12 @@ def test_column_grid():
                 )
             )
     rows = grid(im, (0, 0, 1, 1), words)
-    assert len(rows) == 3 and rows[-1]["fields"] == dict(
-        item="4", name="Screw", qty="6", material="A2"
-    )
+    assert len(rows) == 3 and rows[-1]["fields"] == {
+        "item": "4",
+        "name": "Screw",
+        "qty": "6",
+        "material": "A2",
+    }
     assert rows[0]["box"][1] == 65 / 250
 
 
@@ -110,3 +113,133 @@ def test_rotated_raster(tmp_path, angle):
         x, y = y, 1 - x
     l, t, u, v = r["box"]
     assert l < x < u and t < y < v
+
+
+def test_secondary_unit_neighbour_does_not_swallow_dimension():
+    from app.extract import parse
+
+    records = parse(
+        [(0.16, 0.4, 0.19, 0.425, "[2.65]"), (0.205, 0.4, 0.235, 0.425, "67.45")],
+        "Vector",
+    )
+    assert [(r["fields"], r["box"]) for r in records] == [
+        ({"text": "67.45"}, [0.205, 0.4, 0.235, 0.425])
+    ]
+
+
+def test_part_title_requires_independent_support():
+    from app.extract import title_hints
+
+    candidate = (0.8, 0.89, 0.90, 0.926, "ZX42")
+    rows = []
+    title_hints([candidate, (0.1, 0.1, 0.2, 0.11, "ZX42B")], rows)
+    assert not rows
+    title_hints([candidate, (0.1, 0.1, 0.2, 0.11, "ZX42 Housing")], rows)
+    assert rows[0]["fields"] == {"part": "ZX42"} and rows[0]["flag"]
+
+
+@pytest.mark.parametrize("mark", ["±", "+"])
+def test_leaders_below_tolerance_do_not_change_sign(mark):
+    from app.extract import read_signs
+
+    p = fitz.open().new_page(width=420, height=120)
+    p.insert_text((12, 60), "8.00" + mark + "0.35", fontsize=43)
+    p.draw_line((24, 83), (49, 83), width=2)
+    pix = p.get_pixmap(colorspace=fitz.csGRAY)
+    gray = np.frombuffer(pix.samples, dtype="uint8").reshape(pix.height, pix.width)
+    y, x = np.where(gray < 160)
+    assert (
+        read_signs(gray, x.min(), y.min(), x.max() + 1, y.max() + 1, "8.00+0.35")
+        == "8.00" + mark + "0.35"
+    )
+
+
+def test_table_repairs_require_visible_digits():
+    from app.extract import resolve_digits
+
+    items = ["8", "9", "10s", "11", "11", "13", "14", "16", "18", "3.1"]
+    observations = [
+        set(),
+        set(),
+        {"10", "1"},
+        set(),
+        {"12"},
+        set(),
+        set(),
+        {"15"},
+        {"15"},
+        set(),
+    ]
+    assert resolve_digits(items, observations) == [
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "16",
+        "18",
+        "3.1",
+    ]
+    assert resolve_digits(["8", "9", "", "11"], [set()] * 4) == ["8", "9", "", "11"]
+
+
+def test_number_evidence_survives_a_broken_neighbour():
+    from app.extract import resolve_digits
+
+    values = ["27", "2B", "29", "300"]
+    assert resolve_digits(
+        values, [set(), {"28"}, {"29"}, {"30"}], {1: "28", 3: "30"}
+    ) == [
+        "27",
+        "28",
+        "29",
+        "30",
+    ]
+    # Never manufacture a missing number or force a choice when OCR is ambiguous.
+    assert resolve_digits(["7", "8", "8", "10"], [set(), set(), {"8", "9"}, set()]) == [
+        "7",
+        "8",
+        "8",
+        "10",
+    ]
+
+
+def test_keep_nonsequential_part_codes_without_corroborating_ink():
+    from app.extract import resolve_digits
+
+    for code in ["200", "020", "20A", "2.0"]:
+        assert resolve_digits(["18", "19", code], [set(), set(), {"20"}])[-1] == code
+
+
+@pytest.mark.parametrize("name", ["Scan-A.png", "Scan-B.png", "Scan-A.jpg"])
+def test_sideways_dimension_on_upright_scan(name):
+    rows = extract("samples/" + name, 0)
+    callouts = [r for r in rows if r["kind"] == "callout"]
+    # The balloon is found on the PNG scans. JPEG compression still hides it.
+    assert len([r for r in callouts if r["detail"]["type"] != "balloon"]) == 4
+    assert any(r["detail"]["type"] == "balloon" for r in callouts) or name.endswith(
+        "jpg"
+    )
+    (dimension,) = [r for r in callouts if r["fields"] == {"text": "60"}]
+    x, y, u, v = dimension["box"]
+    assert x < 0.108 < u and y < 0.418 < v and dimension["flag"]
+    parts = [r["fields"] for r in rows if r["kind"] == "bom"]
+    newer = "Scan-B" in name
+    assert parts == [
+        {
+            "item": "1",
+            "name": "Fixture plate",
+            "qty": "1",
+            "material": "Steel" if newer else "Aluminum",
+        },
+        {
+            "item": "2",
+            "name": "Socket cap screw",
+            "qty": "6" if newer else "4",
+            "material": "A2-70",
+        },
+        {"item": "3", "name": "Locator assembly", "qty": "1", "material": "Mixed"},
+        {"item": "3.1", "name": "Dowel pin", "qty": "1", "material": "Hardened steel"},
+    ]

@@ -29,3 +29,36 @@ def test_mixed():
     rows = extract("samples/Mixed.pdf", 0)
     assert {r["method"] for r in rows} == {"Vector", "OCR"}
     assert any(r["fields"].get("qty") == "4" for r in rows)
+
+
+def test_wrapped_cell_joins_its_row_once(tmp_path):
+    import pymupdf as fitz
+
+    target = tmp_path / "wrapped.pdf"
+    with fitz.open() as d:
+        p = d.new_page(width=900, height=500)
+        table = [
+            (300, ("ITEM", "DESCRIPTION", "QTY", "MATERIAL")),
+            (324, ("1", "Bearing housing with", "2", "EN-GJL-250")),
+            (337, ("", "integral mounting foot", "", "cast iron")),
+            (361, ("2", "Seal", "4", "EPDM")),
+        ]
+        for y, row in table:
+            for x, value in zip((40, 120, 420, 520), row):
+                p.insert_text((x, y), value)
+        p.insert_text((120, 420), "NOTE: deburr all edges")
+        d.save(target)
+    rows = extract(target, 0)
+    parts = [r for r in rows if r["kind"] == "bom"]
+    assert [r["fields"] for r in parts] == [
+        {
+            "item": "1",
+            "name": "Bearing housing with integral mounting foot",
+            "qty": "2",
+            "material": "EN-GJL-250 cast iron",
+        },
+        {"item": "2", "name": "Seal", "qty": "4", "material": "EPDM"},
+    ]
+    # The row box grows to cover both lines of evidence.
+    assert parts[0]["box"][3] > 337 / 500 - 0.02 > parts[0]["box"][1]
+    assert sum("deburr" in r["fields"].get("text", "") for r in rows) == 1

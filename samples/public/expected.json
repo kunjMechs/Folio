@@ -1,0 +1,9 @@
+{
+  "a_sha256": "32003a1be678207239376d6b70479f2df97df67762e938641865f89dc2132545",
+  "size": [1000, 1000],
+  "edits": [
+    {"type": "Removed", "from": [430, 482, 618, 519], "note": "Second stair tread erased"},
+    {"type": "Moved", "from": [303, 903, 337, 937], "to": [100, 840, 134, 874], "note": "Round floor symbol relocated"},
+    {"type": "Added", "to": [800, 480, 860, 525], "note": "New rectangular outline, 5 px stroke"}
+  ]
+}

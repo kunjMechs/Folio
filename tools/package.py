@@ -8,21 +8,105 @@ import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-fixed = set(
-    """folio.py tests/test_postgres.py web/dist/index.html tests/test_review.py README.md ARCHITECTURE.md TEST_RESULTS.md pyproject.toml uv.lock .gitignore
-scripts/doctor scripts/setup scripts/start web/package-lock.json web/package.json web/index.html web/tsconfig.json web/playwright.config.ts
-app/report.py app/schema.sql app/__init__.py app/api.py app/store.py app/worker.py app/compare.py app/extract.py app/vision.py app/drawing.py
-samples/expected.json samples/manifest.json samples/Fixture-A.pdf samples/Fixture-B.pdf samples/Scan-A.png samples/Scan-B.png samples/Scan-A.jpg samples/Plate-A.step samples/Plate-B.step samples/Heldout.pdf samples/Mixed.pdf samples/Shifted.png
-tools/package.py tools/heldout.py tools/cad.py tools/make_samples.py tools/public_sample.py tools/score.py tools/industrial.py tools/valve.py tools/live_vision.py samples/industrial.json tests/test_symbols.py web/tests/live.spec.ts docs/vision.png
-web/src/Viewer.tsx web/src/App.tsx web/src/Model.tsx web/src/style.css web/tests/review.spec.ts
-docs/comparison.png docs/mobile.png docs/model.png docs/example.html tools/example.py docs/review.png tests/test_import.py tests/test_package.py tests/test_preflight.py tests/test_extract.py tests/test_samples.py tests/test_compare.py tests/test_release.py tests/test_vision.py""".split()
-)
+fixed = {
+    ".gitignore",
+    "ACCEPTANCE.md",
+    "ARCHITECTURE.md",
+    "README.md",
+    "TEST_RESULTS.md",
+    "app/__init__.py",
+    "app/api.py",
+    "app/compare.py",
+    "app/drawing.py",
+    "app/extract.py",
+    "app/report.py",
+    "app/schema.sql",
+    "app/store.py",
+    "app/vision.py",
+    "app/worker.py",
+    "docs/comparison.png",
+    "docs/example.html",
+    "docs/mobile.png",
+    "docs/model.png",
+    "docs/review.png",
+    "docs/vision.png",
+    "folio.py",
+    "pyproject.toml",
+    "samples/Fixture-A.pdf",
+    "samples/Fixture-B.pdf",
+    "samples/Heldout.pdf",
+    "samples/Mixed.pdf",
+    "samples/Plate-A.step",
+    "samples/Plate-B.step",
+    "samples/Scan-A.jpg",
+    "samples/Scan-A.png",
+    "samples/Scan-B.png",
+    "samples/Shifted.png",
+    "samples/expected.json",
+    "samples/industrial.json",
+    "samples/labels.json",
+    "samples/manifest.json",
+    "samples/public/FloorPlanCAD-0000-0009-A.png",
+    "samples/public/FloorPlanCAD-0000-0009-B.png",
+    "samples/public/NOTICE.md",
+    "samples/public/expected.json",
+    "scripts/doctor",
+    "scripts/setup",
+    "scripts/start",
+    "tests/conftest.py",
+    "tests/test_alignment.py",
+    "tests/test_assist.py",
+    "tests/test_checkpoint.py",
+    "tests/test_formats.py",
+    "tests/test_parser_callouts.py",
+    "tests/test_parser_classify.py",
+    "tests/test_parser_resolution.py",
+    "tests/test_parser_tables.py",
+    "tests/test_parser_titles.py",
+    "tests/test_revision.py",
+    "tests/test_compare.py",
+    "tests/test_extract.py",
+    "tests/test_import.py",
+    "tests/test_package.py",
+    "tests/test_postgres.py",
+    "tests/test_preflight.py",
+    "tests/test_public.py",
+    "tests/test_query.py",
+    "tests/test_release.py",
+    "tests/test_review.py",
+    "tests/test_samples.py",
+    "tests/test_symbols.py",
+    "tests/test_vision.py",
+    "tools/cad.py",
+    "tools/example.py",
+    "tools/heldout.py",
+    "tools/industrial.py",
+    "tools/live_vision.py",
+    "tools/make_samples.py",
+    "tools/package.py",
+    "tools/public_sample.py",
+    "tools/score.py",
+    "tools/valve.py",
+    "uv.lock",
+    "web/dist/index.html",
+    "web/index.html",
+    "web/package-lock.json",
+    "web/package.json",
+    "web/playwright.config.ts",
+    "web/src/App.tsx",
+    "web/src/Model.tsx",
+    "web/src/Viewer.tsx",
+    "web/src/style.css",
+    "web/tests/live.spec.ts",
+    "web/tests/review.spec.ts",
+    "web/tsconfig.json",
+}
 
 
 def allowed(name):
     return name in fixed or bool(
         re.fullmatch(
-            r"web/dist/assets/(?:(?:index|Model)-[a-zA-Z0-9_-]{8}\.(?:js|css)|inter-[a-z-]+-wght-normal-[a-zA-Z0-9_-]{8}\.woff2)",
+            r"web/dist/assets/(?:(?:index|Model)-[a-zA-Z0-9_-]{8}\.(?:js|css)|ibm-plex-(?:mono|sans-condensed)-latin-[456]00-normal-[a-zA-Z0-9_-]{8}\.woff2?)",
             name,
         )
     )
@@ -43,9 +127,9 @@ if __name__ == "__main__":
             "react",
             "react-dom",
             "scheduler",
-            "lucide-react",
             "three",
-            "@fontsource-variable/inter",
+            "@fontsource/ibm-plex-sans-condensed",
+            "@fontsource/ibm-plex-mono",
         ):
             license_file = Path("web/node_modules") / lib / "LICENSE"
             z.write(license_file, "Folio/notices/" + lib.replace("/", "-") + ".txt")

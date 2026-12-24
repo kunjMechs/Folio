@@ -1,6 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
 
-from test_import import client as client
 from test_import import upload
 
 from app import store
@@ -41,12 +40,12 @@ def test_queryable_quantity_and_ambiguous_scan(client):
         row = next(r for r in store.records(db, 1) if r["id"] == screw["record"])
     r = client.patch(
         "/api/records/" + str(row["id"]),
-        json=dict(
-            fields=row["fields"] | {"qty": "A/R"},
-            reviewer="QA",
-            reason="Source specifies as required",
-            version=0,
-        ),
+        json={
+            "fields": row["fields"] | {"qty": "A/R"},
+            "reviewer": "QA",
+            "reason": "Source specifies as required",
+            "version": 0,
+        },
     )
     assert r.status_code == 200
     with store.db() as db:

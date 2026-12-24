@@ -8,6 +8,8 @@ from pathlib import Path
 import pymupdf as fitz
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import itertools
+
 from app.extract import extract
 
 base = Path(".work/industry")
@@ -35,7 +37,7 @@ assert all(
     0 <= r["box"][0] < r["box"][2] <= 1 and 0 <= r["box"][1] < r["box"][3] <= 1
     for r in rows
 )
-assert all(a["box"][3] <= b["box"][1] for a, b in zip(rows, rows[1:]))
+assert all(a["box"][3] <= b["box"][1] for a, b in itertools.pairwise(rows))
 print(
     "Exact item numbers",
     sum(r["fields"]["item"] == str(i) for i, r in enumerate(rows, 1)),

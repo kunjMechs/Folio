@@ -1,4 +1,5 @@
-from test_import import upload, client as client
+from test_import import upload
+
 from app import worker
 
 

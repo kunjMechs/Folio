@@ -1,16 +1,16 @@
 # Verification record
 
-Tests ran locally on Apple Silicon. The release was installed from the ZIP into a fresh directory with a space in its path. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 67 Python tests and ten Chrome workflows. Two additional live tests require explicit opt-in.
+Tests ran locally on Apple Silicon. A clean test copied the source files to a fresh folder with spaces in its path, installed locked dependencies and built the viewer against a separate PostgreSQL database. The test folder started without a key, compiled assets or installed modules. Run the three verification commands in [README.md](README.md) from the project root. The default suite covers 254 Python tests and thirteen offline Chrome workflows. Two additional live tests require explicit opt-in. Both passed on 2026-12-24 against the current screen: the synthetic tolerance crop returned Ø12 ±0.05, and the public valve table matched 20 of 20 item numbers and 20 of 20 quantities.
 
 Database tests ran on PostgreSQL 17.10. Four concurrent workers claimed two sheets exactly once each. A locked first job allowed a worker to claim the second sheet. A nonnumeric corrected quantity retained its text and set the numeric parts column to null. Browser and API tests use isolated schemas.
 
-The bundled viewer also launched with `uv run --frozen python folio.py` in a separate clean directory without Node modules or a key. Chrome loaded the default comparison and the region selection control. The standalone report rendered all 17 embedded source crops.
+During an earlier check, the bundled viewer launched with `uv run --frozen python folio.py` in a separate clean directory without Node modules or a key. Chrome loaded the default comparison and the region selection control. The standalone report rendered all 17 embedded source crops.
 
 ## Interface checks
 
-Four additional Chrome workflows cover stable numbering and keyboard navigation, small screens and dialogs, source comparison through to the correction form, and overlay opacity, zoom reset and focus restoration. The automated suite skips provider calls unless explicitly enabled.
+Four additional Chrome workflows cover keyboard navigation with sheet switching and the grid splitter, small screens and dialogs, source comparison through to the in-panel correction form, and wheel zoom toward the cursor, drag pan and focus restoration. A further workflow imports the two multi-page PDFs, verifies the parent of item 3.1, folds the tree, edits its quantity and reloads. It downloads JSON, CSV and HTML, then verifies the changed quantity, history, parent link and source coordinates across the outputs. The automated suite skips provider calls unless explicitly enabled. Two more workflows confirm an uncertain reading without changing it, refuse the confirmation without a reviewer and reason, and attach a second source region to a record and remove it again.
 
-During the interface review, a Chrome layout check covered 14 viewport sizes from 320 to 1920 pixels wide. The sample at fit zoom had no measured horizontal overflow in its main controls and no overlap between the drawing and its floating controls. An axe-core 4.14.1 scan reported zero violations in 11 tested states including the initial comparison, import, export, STEP, the four inspector tabs, split view, paper view and a compact viewport. These checks do not establish full accessibility or physical device compatibility.
+For the current screen, a Chrome layout check covered 12 viewport widths from 320 to 1920 pixels and measured no horizontal page overflow. An axe-core scan reported zero violations in 19 tested states, among them the confirmation form, marking a further source, a record with two sources and a history holding a confirmation, plus: the initial split comparison, a selected change, overlay, revision A only, the correction form, BOM, fields with a selected and with a flagged record, region marking, history, import, a pair awaiting confirmation, export, STEP and a 390 pixel viewport. These checks do not establish full accessibility or physical device compatibility.
 
 ## Bundled samples
 
@@ -31,10 +31,10 @@ Run `uv run python tools/industrial.py` to fetch 11 public PDFs into `.work/indu
 | Group | PDFs | Sheets | Selected values recovered |
 | --- | ---: | ---: | ---: |
 | Development drawings used while tuning | 9 | 10 | 121 / 121 |
-| Final drawings held back from tuning | 2 | 2 | 34 / 38 (89.5%) |
-| Combined | 11 | 12 | 155 / 159 (97.5%) |
+| Former holdout drawings, now regression cases | 2 | 2 | 38 / 38 |
+| Combined | 11 | 12 | 159 / 159 |
 
-The [Hammond enclosure](https://www.hammfg.com/files/parts/pdf/1551GFLBK.pdf) returned 22 of 25 selected values. It missed `1551GFL`, `57.80` and `31.00`. The [P1543 drawing](https://cdn-shop.adafruit.com/datasheets/P1543.pdf) returned 12 of 13 and missed `5.00±0.15`. Verify critical dimensions directly against the drawing even when nearby values look correct.
+The first run recovered 155 of 159 labels. The [Hammond enclosure](https://www.hammfg.com/files/parts/pdf/1551GFLBK.pdf) initially missed `1551GFL`, `57.80` and `31.00`. The [P1543 drawing](https://cdn-shop.adafruit.com/datasheets/P1543.pdf) missed `5.00±0.15`. Changes to title token matching, bracketed measurements and sign detection recovered those four values. The labels and original hashes were unchanged. All 11 drawings have now informed development. These figures measure regression coverage only. No independent estimate of general accuracy is available.
 
 ### Scanned valve parts list
 
@@ -43,10 +43,10 @@ Run `uv run python tools/valve.py` to fetch a separate [Dia-Flo catalogue](https
 | Measurement | Local OCR | Gemini suggestions in one live run |
 | --- | ---: | ---: |
 | Located rows | 20 / 20 | Used the same 20 local row boxes |
-| Correct item numbers | 16 / 20 | 20 / 20 |
-| Correct quantities | 18 / 20 | 20 / 20 |
+| Correct item numbers | 20 / 20 | 20 / 20 |
+| Correct quantities | 20 / 20 | 20 / 20 |
 
-Local OCR garbled some names. Names and materials were unscored in both paths. The table test prints match counts and verifies that copying to a draft and closing it leaves the history untouched.
+The original local pass recovered 16 item numbers and 18 quantities. Rechecking narrow numeric columns improved both counts. Local OCR still garbled some names. Names and materials were unscored in both paths. The table test prints match counts and verifies that copying to a draft and closing it leaves the history untouched.
 
 ### Repeating the live checks
 
@@ -57,25 +57,64 @@ FOLIO_LIVE=1 npm --prefix web test -- live.spec.ts
 FOLIO_TABLE_LIVE=1 npm --prefix web test -- live.spec.ts
 ```
 
-Both Chrome tests passed in the earlier live verification with `gemini-4-hydrogen` using generateContent. The synthetic scan crop returned Ø12 ±0.05. A separate text probe to the Interactions endpoint returned HTTP 503 during high demand. The application uses generateContent for both image workflows. Results and availability can vary.
+The first combined run returned HTTP 503 for the crop and the table test assumed a particular project was open. The tests now select the example explicitly. Both Chrome tests passed on the combined rerun with `gemini-4-hydrogen` using generateContent. The synthetic scan crop returned Ø12 ±0.05. The table test checked the database-backed history after closing an unsaved draft. A separate text probe to the Interactions endpoint returned HTTP 503 during high demand. The application uses generateContent for both image workflows. Results and availability can vary.
 
 ## Additional regression checks
+
+- A 50-sheet import exercised a forced timeout on sheet 1, successful processing of sheet 2, a partial export, a targeted retry and a complete export. Every sheet finished once with two correctly located fields. The original IDs from sheet 2 survived recovery. A separate test rejects page 51.
+- Both PNG revisions and the JPEG now have tests for the sideways 60 dimension, all four callouts by count and all four fields of all four parts rows. These assertions extend the seven-file score above.
+- A paired import with different OCR masks now recalculates its visual comparison even when source bytes are identical. Repeated requests with unchanged masks reuse the result.
 
 - Cropped vector PDFs at 0°, 90°, 180° and 270° preserved all four parts rows and the tolerance. A separate test covers pre-rotated CAD text.
 - A generated 7200 × 3100 raster previously produced a duplicate partial word at a tile boundary. The test now requires exactly one intact revision label and its value.
 - On both the native and scanned pairs, every seeded geometry change matched its expected type and region with intersection over union of at least 0.5. The moved feature must match both locations. Each pair has exactly four events and no extras. The same threshold applies to the screw row and tolerance boxes on both revisions. This small controlled test cannot establish localization quality on industrial drawings.
 - Integration tests reject partial pairs, invalid evidence coordinates, duplicate annotations, blank reviewers and unchanged edits. They check out-of-order and ambiguous BOM parents. The browser suite covers manually adding a missed field, refreshing, and reopening the original crop. It also tests missing OCR setup guidance with a simulated service response.
 
-## Evidence by requirement
+## Requirement checks
 
-- R01–R04. Native, JPEG, PNG and mixed samples passed the selected checks. Tests rotate the PNG by 90°, 180° and 270° and verify the tolerance position and four rows. Dense symbols, split rows and performance at the maximum package size remain open checks.
-- R05–R06. The clean pair reports one move, one removal and two additions. The translated control has zero visual and structured changes. Tests exercise mismatched sheet confirmation, nested item edits and assembly-scoped matching. The plan sheet shows six field differences. Large rotation and changes of scale require manual review.
-- R07–R08. Chrome exercises tiles, corrections, history after reload, a single-file import and model preview. API tests reject stale edits, isolate identical revisions and return a source PNG. General box overlap across arbitrary layouts remains unmeasured.
-- R09–R10. Mock tests cover provider throttling, retry limits and malformed results. A separate process exits after claiming work. A second sheet completes, the test forces lease expiry and the first sheet recovers without duplicate parts. Stale completion is rejected. Prolonged outages and power loss during a database write remain untested.
-- R11–R12. Tests check normalized boxes, per-file source names in multi-file exports, incomplete reports, a 51-page rejection and private-file exclusions. The local server requires a trusted workstation.
+Run on 2026-12-24, Apple M5, 24 GB, macOS, PostgreSQL 17.10, Tesseract 5.5.2, Python 3.12. Command for every row unless stated: `uv run pytest -q`. Inputs are named by the first eight characters of their SHA-256 in [the manifest](samples/manifest.json). Status is pass, partial, skipped or pending. A skipped check is not a pass.
+
+| ID | Check | Input | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| R01 | Vector PDF, multi-sheet PDF, SVG, PNG, JPEG and TIFF import, including a multi-page TIFF. Fine print on a large sheet. A sideways tolerance across an OCR tile seam read whole and once. | 2867cd12, generated sheets | test_formats.py, test_parser_resolution.py, test_realistic_large_seam | pass |
+| R02 | Part, revision, material, scale, units, author and date. Missing stays unknown. Leading zeros and date text kept. Prose is not a title. Ruled blocks with the label beside or above the value, on vector and 300 dpi scan. A repeated key outside the block becomes a note. | 2867cd12, 3084cb8c, b321a95f | tools/score.py 46 of 46, test_parser_titles.py, test_parser_adversarial.py | pass |
+| R03 | Parts by assembly with parent paths. Same item under different parents stays distinct. Wrapped row. Header at the bottom. Header-less continuation sheet using the earlier sheet's columns, dotted items and non-numeric quantities kept and flagged. Six-column ruled table on a scan with part numbers. | 2867cd12, generated tables | test_query.py, test_parser_tables.py, test_wrapped_cell_joins_its_row_once, test_parser_adversarial.py | pass |
+| R04 | Dimension, feature control frame and note located. Diameter and ± kept. Asymmetric limits parsed. Balloon told from dimension. Unknown symbol flagged. Inch, one-sided, both-negative and degree-minute limits. Fit class kept. Balloons, stacked limits and control frames on scans. | 2867cd12, generated sheets | test_parser_callouts.py, test_parser_classify.py, test_tolerances_are_queryable_with_limits_and_source | partial: a control frame on a scan is located and flagged, its symbol is entered by the reviewer; balloons are missed on JPEG scans |
+| R05 | Old and new quantity, material and revision. Added and removed rows. Reordered row unchanged. Unread region stays unresolved. A value repeated on several sheets counts once. A tolerance change states whether limits tightened. | 2867cd12 → 1b8821e8 | tools/score.py records 6 of 6 with 0 extra, test_bom_actual_diff_and_control, test_unfinished_and_extra_sheets_keep_the_summary_incomplete | pass |
+| R06 | Added, removed and moved features. A move counts once with both places. Shift, turn and resize of the same sheet give no changes, including a skewed rescan on a larger canvas. Unrelated sheets rejected. | 3084cb8c → 3a1e6d1d, 4d3085b2, 32003a1b | tools/score.py visual 4 of 4 with 0 extra, test_alignment.py, test_public.py | pass |
+| R07 | Pan, zoom, select from list or overlay, open the right revision, sheet and region, overlay aligned across zoom. | fixture pair | `npm --prefix web test`, 11 workflows | pass for the current viewer. Repeat after the viewer redesign. |
+| R08 | Edit, reload, restart. Old and new value, editor, time, reason, source box. Summary recomputed. A and B independent for identical bytes. | fixture pair | test_compare.py, test_review.py, test_query.py | pass |
+| R09 | Vector text parsed directly, scanned table by OCR on the same page. Only the chosen crop leaves, only after opt-in. No key still allows local review. | 566a304f, fixture | test_mixed, test_assist.py | pass with a test provider. Live provider skipped in this run. |
+| R10 | HTTP 429 with Retry-After, timeout, invalid reply, worker crash. Resume without duplicate rows. Finished sheets and failed regions shown apart. | fixture, 50-sheet package | test_import.py, test_assist.py, test_checkpoint.py, test_vision.py | pass |
+| R11 | Every parts row and tolerance has file, revision, sheet and box. Outside-sheet and other-revision regions refused by the database. Several anchors per record. | fixture pair | tools/score.py 30 of 30 and 16 of 16 traced, test_database_rejects_bad_evidence_and_assembly_loops | pass |
+| R12 | Fresh start serves viewer, API, database and worker. Checks use the real pipeline and fail on a wrong expected value. Architecture documented. | all samples | test_score_fails_on_jpeg_regression, test_change_score_fails_on_a_wrong_label, ARCHITECTURE.md | pending: clean unpack of the final archive is repeated after the viewer redesign |
+
+### Scorer output
+
+`uv run python tools/score.py`, raw results before any correction:
+
+```
+vector pair: visual 4/4 found, 0 extra · records 6/6 found, 0 extra · region overlap 0.79 · 30/30 rows and callouts traced · 0.9 s
+scan pair: visual 4/4 found, 0 extra · records 6/6 found, 0 extra · region overlap 0.63 · 18/18 rows and callouts traced · 2.8 s
+shifted control: 0 false changes
+peak extraction memory 259 MB
+```
+
+A change counts only with the right type and, for regions, an overlap of at least 0.5 with its label in [labels.json](samples/labels.json). Extra predictions fail the run. Precision and recall are both 1.0 on these two pairs. Two pairs cannot establish accuracy on other drawings.
+
+### Not run or limited
+
+- Live Gemini requests: skipped in this run. Earlier live results are described above and were not repeated after the queue change.
+- STEP inspection through FreeCAD: not repeated in this run.
+- On scans, GD&T symbols are not read: the frame is located and flagged for the reviewer. Balloons are missed on JPEG scans. A bare single-digit dimension is kept only on a straight dimension line with filled arrowheads or extension lines.
+- `tools/industrial.py` measures recall on selected labels only, not precision.
+- An A0 scan at 300 dpi needs about 16 OCR tiles. Its time against the 270 second sheet limit is unmeasured.
+- Perspective distortion and turns beyond 15 degrees are rejected, not corrected.
+- Peak memory at the 100 megapixel limit is unmeasured.
+- One browser workflow failed once in three full runs and passed alone and in the next two runs. The cause is not established.
 
 ## Provenance
 
 The mechanical data was created specifically for Folio. The 120 × 60 × 10 mm plate solids were generated with FreeCAD 26.3 using tools/cad.py. Their bores were inspected in the source geometry and STEP bounds checked on import. The locator center shifts from x = 80 to 88 mm. The drawings were authored separately with tools/make_samples.py. Tolerances, names and BOM entries are illustrative. tools/heldout.py generates the portrait layout. The model alone cannot validate a printed tolerance.
 
-Public experiment: [FloorPlanCAD, Voxel51 distribution](https://huggingface.co/datasets/Voxel51/FloorPlanCAD), data/0000-0009.png, Fan et al. The card and metadata differ on licensing. Source and derivative are excluded from the archive. After confirming permission for your use, run `uv run python tools/public_sample.py` to fetch a hash-checked local copy and add a rectangle at (480, 480)–(540, 525). The script imports the two PNGs into a temporary PostgreSQL schema, runs both extraction jobs and checks the JSON export. The local run found the added region at [0.474, 0.474, 0.547, 0.532] and zero record changes. Two one-sided OCR detections appeared on identical pixels and remain separately reviewable. This controlled edit tests a specific region, without establishing accuracy on other floor plans.
+Public sample: [FloorPlanCAD, Voxel51 distribution](https://huggingface.co/datasets/Voxel51/FloorPlanCAD), data/0000-0009.png, Fan et al. The unmodified file and an edited revision are in [samples/public](samples/public/NOTICE.md) with attribution and both licence labels the dataset card carries. Revision B erases one stair tread, relocates one round symbol and adds one rectangle. `uv run python tools/public_sample.py` rebuilds B from the edit log and runs both files through upload, OCR and comparison offline. The run found exactly one removed, one moved and one added region with overlaps of 0.84, 0.69 and 0.64 against the labeled boxes, and zero record changes. Two one-sided OCR detections on identical pixels stay separately reviewable. The sample has no title block or parts list, so it tests visual comparison only. Three controlled edits on one floor plan do not establish accuracy on other floor plans.

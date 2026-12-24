@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, RotateCcw } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 export default function Model() {
@@ -106,10 +105,6 @@ export default function Model() {
   }, [mesh]);
   return (
     <>
-      <h2>
-        <Box />
-        STEP inspection
-      </h2>
       <p>
         Preview geometry locally with FreeCAD. The model is discarded after
         processing.
@@ -131,11 +126,10 @@ export default function Model() {
         <>
           <p>Drag to orbit · Scroll to zoom</p>
           <button
-            className="outline"
+            className="btn"
             type="button"
             onClick={() => reset.current()}
           >
-            <RotateCcw />
             Reset view
           </button>
         </>

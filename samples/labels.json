@@ -1,0 +1,21 @@
+{
+  "note": "Written from the drawing layout (1000 x 680 units) before scoring. Boxes are left, top, right, bottom.",
+  "layout": [1000, 680],
+  "regions": {"tolerance": [333, 184, 411, 202], "screw_row": [34, 574, 442, 594]},
+  "visual": [
+    ["Removed", [273, 252, 335, 314], null],
+    ["Moved", [586, 257, 638, 309], [630.8, 257, 682.8, 309]],
+    ["Added", null, [477, 148, 523, 194]],
+    ["Added", null, [477, 372, 523, 418]]
+  ],
+  "records": [
+    ["callout", "text", "Ø12 ±0.10", "Ø12 ±0.05"],
+    ["title", "revision", "A", "B"],
+    ["title", "material", "Aluminum", "Steel"],
+    ["title", "date", "2026-05-02", "2026-05-12"],
+    ["bom", "material", "Aluminum", "Steel"],
+    ["bom", "qty", "4", "6"]
+  ],
+  "pairs": {"vector": ["Fixture-A.pdf", "Fixture-B.pdf"], "scan": ["Scan-A.png", "Scan-B.png"]},
+  "control": ["Scan-A.png", "Shifted.png"]
+}

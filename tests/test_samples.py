@@ -13,7 +13,9 @@ def test_pack():
 
 def test_score_fails_on_jpeg_regression(monkeypatch):
     import runpy
+
     import pytest
+
     from app import extract
 
     real = extract.extract
@@ -25,3 +27,17 @@ def test_score_fails_on_jpeg_regression(monkeypatch):
     with pytest.raises(SystemExit) as result:
         runpy.run_path("tools/score.py", run_name="__main__")
     assert result.value.code == 1
+
+
+def test_change_score_fails_on_a_wrong_label():
+    import runpy
+
+    tool = runpy.run_path("tools/score.py")
+    labels = json.loads(Path("samples/labels.json").read_text())
+    labels["pairs"] = {"vector": labels["pairs"]["vector"]}
+    assert tool["changes"](labels) == {}
+    labels["records"][-1] = ["bom", "qty", "4", "8"]
+    labels["visual"][0][1] = [10, 10, 60, 60]
+    problems = tool["changes"](labels)["vector"]
+    assert ["bom", "qty", "4", "6"] in problems["records"]
+    assert [r["type"] for r in problems["regions"]] == ["Removed"]

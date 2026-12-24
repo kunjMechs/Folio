@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import io
+import itertools
 import json
 import os
 import shutil
@@ -9,8 +10,10 @@ import tempfile
 import uuid
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
+from psycopg import errors
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -46,7 +49,9 @@ def prepare(folder, inputs):
     for n, (name, f) in enumerate(inputs):
         suffix = Path(name).suffix.lower()
         require(
-            suffix in [".pdf", ".png", ".jpeg", ".jpg"], "Use PDF, PNG or JPEG", 422
+            suffix in [".pdf", ".svg", ".png", ".jpeg", ".jpg", ".tif", ".tiff"],
+            "Use PDF, SVG, PNG, JPEG or TIFF. Export DWG, DXF or STEP drawings to PDF first.",
+            422,
         )
         path = folder / (str(n) + suffix)
         digest = hashlib.sha256()
@@ -56,13 +61,32 @@ def prepare(folder, inputs):
                 require(total <= 100000000, "Package exceeds 100 MB", 413)
                 digest.update(chunk)
                 out.write(chunk)
-        for idx, (w, h) in enumerate(drawing.inspect(path)):
-            require(
-                0.08 < w / h < 12 and len(pages) < 50,
-                "Check aspect ratio and 50-sheet limit",
-                422,
-            )
-            pages.append((Path(name).name, str(path), idx, w, h, digest.hexdigest()))
+        size = path.stat().st_size
+        require(size, "Empty file. Choose a drawing that has content.", 422)
+        if suffix == ".svg":
+            # The upload stays beside a PDF copy that keeps its vector text and linework.
+            path = drawing.svg_to_pdf(path)
+        # A multi-page TIFF becomes one lossless scan per frame, each named after its frame.
+        parts = drawing.split(path)
+        for k, part in enumerate(parts):
+            label = Path(name).name + (f" · frame {k + 1}" if len(parts) > 1 else "")
+            for idx, (w, h) in enumerate(drawing.inspect(part)):
+                require(
+                    0.08 < w / h < 12 and len(pages) < 50,
+                    "Check aspect ratio and 50-sheet limit",
+                    422,
+                )
+                pages.append(
+                    (
+                        label,
+                        str(part.relative_to(store.ROOT)),
+                        digest.hexdigest(),
+                        size,
+                        idx,
+                        w,
+                        h,
+                    )
+                )
     require(pages, "Empty upload", 422)
     return pages
 
@@ -82,23 +106,50 @@ def ingest(project, inputs, second=None):
             batches.append(prepare(folder / "B", second))
         ids = []
         with store.db() as d:
+            d.execute(
+                "insert into projects(name) values(%s) on conflict do nothing",
+                (project,),
+            )
+            # The project row lock keeps two imports from taking the same revision letter.
+            d.execute("select 1 from projects where name=%s for update", (project,))
             for pages in batches:
+                n = d.execute(
+                    "select count(*) as n from revisions where project=%s", (project,)
+                ).fetchone()["n"]
                 i = d.execute(
-                    "insert into revisions(project,name) values(%s,%s) returning id",
-                    (project, pages[0][0]),
+                    "insert into revisions(project,name,label) values(%s,%s,%s) returning id",
+                    (project, pages[0][0], chr(65 + n) if n < 26 else f"R{n + 1}"),
                 ).fetchone()["id"]
-                for original, *page in pages:
+                files = {}
+                for name, path, digest, size, page, w, h in pages:
+                    if path not in files:
+                        files[path] = d.execute(
+                            "insert into files(revision,name,path,digest,bytes) values(%s,%s,%s,%s,%s) returning id",
+                            (i, name, path, digest, size),
+                        ).fetchone()["id"]
                     s = d.execute(
-                        "insert into sheets(revision,path,page,w,h,digest) values(%s,%s,%s,%s,%s,%s) returning id",
-                        (i, *page),
+                        "insert into sheets(revision,file,page,w,h) values(%s,%s,%s,%s,%s) returning id",
+                        (i, files[path], page, w, h),
                     ).fetchone()["id"]
-                    d.execute(
-                        "insert into source_files(sheet,name) values (%s,%s)",
-                        (s, original),
-                    )
                     d.execute("insert into jobs(sheet) values(%s)", (s,))
                 ids.append(i)
-        return {"revision_id": ids[0], "run_id": ids[0], "revision_ids": ids}
+            same = d.execute(
+                """select distinct n.name,v.label from files n join files o on o.digest=n.digest
+                join revisions v on v.id=o.revision
+                where n.revision=any(%s) and o.revision<>n.revision and v.project=%s
+                order by n.name,v.label""",
+                (ids, project),
+            ).fetchall()
+        return {
+            "revision_id": ids[0],
+            "run_id": ids[0],
+            "revision_ids": ids,
+            # Accepted, because a re-import is legitimate, but never silently.
+            "notices": [
+                f"{r['name']} is byte-identical to a file in revision {r['label']}."
+                for r in same
+            ],
+        }
     except Exception as e:
         shutil.rmtree(folder, ignore_errors=True)
         if isinstance(e, HTTPException):
@@ -148,7 +199,8 @@ def projects():
         return [
             r["project"]
             for r in d.execute(
-                "select project from revisions group by project order by max(id) desc"
+                """select p.name as project from projects p left join revisions r
+                on r.project=p.name group by p.name order by max(r.id) desc nulls last"""
             )
         ]
 
@@ -166,26 +218,107 @@ def demo(project: str):
 @app.get("/api/projects/{project}")
 def project_data(project: str):
     with store.db() as d:
+        require(
+            d.execute("select 1 from projects where name=%s", (project,)).fetchone()
+        )
         rev = [
             dict(r)
             for r in d.execute(
-                "select id,project,name,to_char(created, 'YYYY-MM-DD HH24:MI:SS') as created from revisions where project=%s order by id",
+                "select id,project,name,label,to_char(created, 'YYYY-MM-DD HH24:MI:SS') as created from revisions where project=%s order by id",
                 (project,),
             )
         ]
         rows = d.execute(
-            "select s.id,s.revision,s.page,s.w,s.h,s.digest,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,j.state,j.error,j.attempt from sheets s join jobs j on s.id=j.sheet join revisions r on s.revision=r.id where r.project=%s order by s.id",
+            """select s.id,s.revision,s.page,s.w,s.h,f.digest,f.name as source_name,
+            j.state,j.error,j.attempt,greatest(0,j.retry_at-extract(epoch from now())) as retry_in
+            from sheets s join files f on f.id=s.file join jobs j on s.id=j.sheet
+            join revisions r on s.revision=r.id where r.project=%s order by s.id""",
             (project,),
         )
         sheets = [dict(r) | {"records": store.records(d, r["id"])} for r in rows]
         logs = [
             dict(r)
             for r in d.execute(
-                "select h.id,h.record,h.old::text,h.new::text,h.reviewer,h.reason,to_char(h.at, 'YYYY-MM-DD HH24:MI:SS') as at,s.id as sheet,s.revision,s.page,coalesce((select name from source_files where sheet=s.id),r.name) as source_name,f.box from history h join records f on f.id=h.record join sheets s on s.id=f.sheet join revisions r on r.id=s.revision where r.project=%s order by h.id desc",
+                """select h.id,h.record,h.old::text,h.new::text,h.reviewer,h.reason,
+                to_char(h.at, 'YYYY-MM-DD HH24:MI:SS') as at,s.id as sheet,s.revision,s.page,
+                f.name as source_name,h.box
+                from history h join records c on c.id=h.record join sheets s on s.id=c.sheet
+                join files f on f.id=s.file join revisions r on r.id=s.revision
+                where r.project=%s order by h.id desc""",
                 (project,),
             )
         ]
-    return dict(revisions=rev, sheets=sheets, history=logs)
+        hints = d.execute(
+            """select g.record,g.state,g.text,g.calls,g.error,g.model from suggestions g
+            join records c on c.id=g.record join sheets s on s.id=c.sheet
+            join revisions r on r.id=s.revision where r.project=%s order by g.record""",
+            (project,),
+        ).fetchall()
+        opted = d.execute(
+            "select assist from projects where name=%s", (project,)
+        ).fetchone()
+    return {
+        "revisions": rev,
+        "sheets": sheets,
+        "history": logs,
+        "suggestions": hints,
+        "assist": bool(opted and opted["assist"]),
+    }
+
+
+@app.get("/api/projects/{project}/bom")
+def bom(project: str, q: str = "", under: int = 0):
+    """Each part occurrence with its assembly path and source location.
+
+    `q` matches name, material, exact item or exact quantity. `under` keeps one record's descendants.
+    """
+    with store.db() as d:
+        require(
+            d.execute("select 1 from projects where name=%s", (project,)).fetchone()
+        )
+        return d.execute(
+            """with recursive tree as (
+                select r.id, array[r.id] as chain, array[p.item] as path
+                from records r join parts p on p.record=r.id
+                join sheets s on s.id=r.sheet join revisions v on v.id=s.revision
+                where v.project=%(project)s and r.parent is null
+                union all
+                select r.id, t.chain||r.id, t.path||p.item
+                from records r join parts p on p.record=r.id join tree t on r.parent=t.id
+            )
+            select r.id as record, r.parent, t.path, cardinality(t.chain)-1 as depth,
+                p.item, p.name, p.qty, r.fields->>'qty' as qty_text, p.material, p.part_number, p.extra,
+                f.name as file, s.revision, s.id as sheet, s.page+1 as page, r.box,
+                r.method, r.version>0 as edited
+            from tree t join records r on r.id=t.id join parts p on p.record=t.id
+            join sheets s on s.id=r.sheet join files f on f.id=s.file
+            where (%(q)s='' or p.item=%(q)s or p.qty::text=%(q)s
+                    or strpos(lower(p.name),lower(%(q)s))>0
+                    or strpos(lower(p.material),lower(%(q)s))>0)
+                and (%(under)s=0 or (%(under)s=any(t.chain) and t.id<>%(under)s))
+            order by s.revision, s.id, t.chain""",
+            {"project": project, "q": q.strip(), "under": under},
+        ).fetchall()
+
+
+@app.delete("/api/projects/{project}", status_code=204)
+def delete_project(project: str):
+    """Remove a project's revisions, records, jobs, history and stored source files."""
+    with store.db() as d:
+        gone = d.execute(
+            "select f.path,f.digest from files f join revisions v on v.id=f.revision where v.project=%s",
+            (project,),
+        ).fetchall()
+        require(d.execute("delete from projects where name=%s", (project,)).rowcount)
+        # Comparison results are cached by source hash. Drop them once no sheet uses that source.
+        d.execute(
+            """delete from cache c using unnest(%s::text[]) as x(digest)
+            where strpos(c.key,x.digest)>0
+            and not exists (select 1 from files f where f.digest=x.digest)""",
+            ([r["digest"] for r in gone],),
+        )
+    for folder in {Path(r["path"]).parts[0] for r in gone}:
+        shutil.rmtree(store.ROOT / folder, ignore_errors=True)
 
 
 @app.post("/api/retry/{s}")
@@ -193,7 +326,7 @@ def retry(s: int):
     with store.db() as d:
         require(
             d.execute(
-                "update jobs set state='queued',attempt=0,error=NULL where sheet=%s and state='failed'",
+                "update jobs set state='queued',attempt=0,error=NULL,retry_at=0 where sheet=%s and state='failed'",
                 (s,),
             ).rowcount
         )
@@ -201,7 +334,7 @@ def retry(s: int):
 
 def sheet(s):
     with store.db() as d:
-        return require(d.execute("select * from sheets where id=%s", (s,)).fetchone())
+        return require(store.sheet(d, s))
 
 
 @app.get("/api/image/{s}")
@@ -281,14 +414,16 @@ def annotate(sid: int, e: Annotation):
             409,
         )
         i = store.add(
-            d, sid, dict(kind=e.kind, box=e.box, method="Manual", fields=e.fields)
+            d,
+            sid,
+            {"kind": e.kind, "box": e.box, "method": "Manual", "fields": e.fields},
         )
         d.execute("update records set original='{}',version=1 where id=%s", (i,))
         if e.kind == "bom":
             store.relink(d, sid)
         d.execute(
-            "insert into history(record,old,new,reviewer,reason) values(%s,%s,%s,%s,%s)",
-            (i, Jsonb({}), Jsonb(e.fields), e.reviewer, e.reason),
+            "insert into history(record,old,new,reviewer,reason,box) values(%s,%s,%s,%s,%s,%s)",
+            (i, Jsonb({}), Jsonb(e.fields), e.reviewer, e.reason, Jsonb(list(e.box))),
         )
     return {"id": i}
 
@@ -312,7 +447,8 @@ def edit(i: int, e: Edit):
         require(
             e.fields.keys() == row["fields"].keys()
             and all(len(v) <= 1000 for v in e.fields.values()),
-            "Invalid fields",
+            "Send every field of this record, each up to 1000 characters: "
+            + ", ".join(row["fields"]),
             422,
         )
         require(
@@ -328,17 +464,57 @@ def edit(i: int, e: Edit):
         if row["kind"] == "bom":
             store.part(d, i, e.fields)
             store.relink(d, row["sheet"])
+        if row["kind"] == "callout":
+            store.callout(d, i, e.fields["text"])
         d.execute(
-            "insert into history(record,old,new,reviewer,reason) values(%s,%s,%s,%s,%s)",
-            (i, Jsonb(row["fields"]), new, e.reviewer, e.reason),
+            "insert into history(record,old,new,reviewer,reason,box) values(%s,%s,%s,%s,%s,%s)",
+            (i, Jsonb(row["fields"]), new, e.reviewer, e.reason, Jsonb(row["box"])),
         )
     return {"version": e.version + 1}
+
+
+class Confirmation(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+    version: int
+    reviewer: str = Field(min_length=1, max_length=100)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/records/{i}/confirm")
+def confirm(i: int, e: Confirmation):
+    """Accept an uncertain reading as it stands. The value and its version stay; the check is logged."""
+    with store.db() as d:
+        row = require(
+            d.execute("select * from records where id=%s for update", (i,)).fetchone()
+        )
+        require(
+            e.version == row["version"],
+            "Record changed. Reload before confirming.",
+            409,
+        )
+        require(row["flag"], "This record is not waiting for review.", 409)
+        d.execute("update records set flag=0 where id=%s", (i,))
+        same = Jsonb(row["fields"])
+        d.execute(
+            "insert into history(record,old,new,reviewer,reason,box) values(%s,%s,%s,%s,%s,%s)",
+            (i, same, same, e.reviewer, e.reason, Jsonb(row["box"])),
+        )
+    return {"flag": 0}
 
 
 @app.get("/api/compare/{a}/{b}")
 def diff(a: int, b: int, confirmed: bool = False):
     x, y = sheet(a), sheet(b)
     with store.db() as d:
+        require(
+            d.execute(
+                """select count(distinct v.project)=1 as same from sheets s
+                join revisions v on v.id=s.revision where s.id in (%s,%s)""",
+                (a, b),
+            ).fetchone()["same"],
+            "Compare sheets of the same project.",
+            422,
+        )
         left, right = [store.records(d, i) for i in (a, b)]
         require(
             d.execute(
@@ -348,6 +524,9 @@ def diff(a: int, b: int, confirmed: bool = False):
             == 2,
             "Sheets not ready",
             409,
+        )
+        confirmed = confirmed or bool(
+            d.execute("select 1 from pairings where a=%s and b=%s", (a, b)).fetchone()
         )
         if not confirmed:
 
@@ -371,18 +550,189 @@ def diff(a: int, b: int, confirmed: bool = False):
                 "Verify part and sheet identifiers and confirm the pair.",
                 409,
             )
-    key = f"diff5:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}"
-    result = store.cached(
-        key,
-        lambda: compare.visual(
-            x, y, [r["box"] for r in left + right if r["method"].endswith("OCR")]
-        ),
-    )
+    # Fresh extraction can produce different text masks for identical source bytes.
+    masks = [r["box"] for r in left + right if r["method"].endswith("OCR")]
+    mask_id = hashlib.sha256(json.dumps(masks).encode()).hexdigest()
+    key = f"diff6:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}:{mask_id}"
+    result = store.cached(key, lambda: compare.visual(x, y, masks))
     changes = compare.semantic(left, right, result.get("offset", (0, 0)))
     noise = []
     if result["aligned"] and not any(result.get("offset", [])):
         changes, noise = compare.separate_ocr_noise(x, y, left + right, changes)
-    return result | dict(changes=changes, ocr_discrepancies=noise)
+    return result | {"changes": changes, "ocr_discrepancies": noise}
+
+
+class Pair(BaseModel):
+    a: int
+    b: int
+
+
+@app.put("/api/pairings")
+def confirm_pair(e: Pair):
+    """Record that a reviewer checked two sheets belong together. Replaces earlier choices."""
+    with store.db() as d:
+        rows = d.execute(
+            """select s.id,s.revision,v.project from sheets s join revisions v on v.id=s.revision
+            where s.id in (%s,%s)""",
+            (e.a, e.b),
+        ).fetchall()
+        require(
+            len(rows) == 2
+            and rows[0]["project"] == rows[1]["project"]
+            and rows[0]["revision"] != rows[1]["revision"],
+            "Choose one sheet from each of two revisions in the same project.",
+            422,
+        )
+        # Stored earlier revision first, whichever order the request used.
+        e.a, e.b = [r["id"] for r in sorted(rows, key=lambda r: r["revision"])]
+        d.execute(
+            "delete from pairings where a in (%s,%s) or b in (%s,%s)", (e.a, e.b) * 2
+        )
+        d.execute("insert into pairings(a,b) values(%s,%s)", (e.a, e.b))
+    return {"a": e.a, "b": e.b}
+
+
+@app.delete("/api/pairings/{a}/{b}", status_code=204)
+def unpair(a: int, b: int):
+    with store.db() as d:
+        require(d.execute("delete from pairings where a=%s and b=%s", (a, b)).rowcount)
+
+
+def pair_sheets(d, a, b):
+    """Reviewer choices first, then unique sheet numbers, then remaining order."""
+
+    def side(revision):
+        return d.execute(
+            """select s.id,s.page,f.name as source_name,j.state,
+                (select case when count(distinct r.fields->>'sheet')=1
+                    then min(r.fields->>'sheet') end from records r
+                 where r.sheet=s.id and r.kind='title' and r.fields ? 'sheet') as label
+            from sheets s join files f on f.id=s.file join jobs j on j.sheet=s.id
+            where s.revision=%s order by s.id""",
+            (revision,),
+        ).fetchall()
+
+    left, right = side(a), side(b)
+    require(left and right)
+    pairs = [
+        (x, y, "confirmed")
+        for x in left
+        for y in right
+        if d.execute(
+            "select 1 from pairings where a=%s and b=%s", (x["id"], y["id"])
+        ).fetchone()
+    ]
+
+    def free(rows, i):
+        return [r for r in rows if all(r is not p[i] for p in pairs)]
+
+    for x in free(left, 0):
+        same = [y for y in free(right, 1) if x["label"] and y["label"] == x["label"]]
+        unique = sum(r["label"] == x["label"] for r in left) == 1
+        if (
+            unique
+            and len(same) == 1
+            and (sum(r["label"] == x["label"] for r in right) == 1)
+        ):
+            pairs.append((x, same[0], "sheet number"))
+    pairs += [(x, y, "position") for x, y in zip(free(left, 0), free(right, 1))]
+    return sorted(pairs, key=lambda p: p[0]["id"]), free(left, 0), free(right, 1)
+
+
+@app.get("/api/revisions/{a}/{b}/changes")
+def revision_changes(a: int, b: int):
+    """Compare every sheet of two revisions and summarize what changed between them."""
+    with store.db() as d:
+        scope = d.execute(
+            """select v.id,v.project,array_agg(f.digest order by f.digest) as files
+            from revisions v join files f on f.revision=v.id where v.id in (%s,%s)
+            group by v.id""",
+            (a, b),
+        ).fetchall()
+        require(len(scope) == 2)
+        require(
+            scope[0]["project"] == scope[1]["project"],
+            "Compare two revisions of the same project.",
+            422,
+        )
+        pairs, removed, added = pair_sheets(d, a, b)
+    out = []
+    for x, y, basis in pairs:
+        row = {"a": x["id"], "b": y["id"], "basis": basis, "label": x["label"]}
+        if x["state"] != "done" or y["state"] != "done":
+            status = "failed" if "failed" in (x["state"], y["state"]) else "processing"
+            out.append(row | {"status": status})
+            continue
+        try:
+            out.append(row | {"status": "compared"} | diff(x["id"], y["id"]))
+        except HTTPException:
+            # Identity differs or is missing. A reviewer must confirm before comparison.
+            out.append(row | {"status": "confirm"})
+    compared = [p for p in out if p["status"] == "compared"]
+    # A parts row that only moved to another sheet is one change, not a removal and an addition.
+    gone = [
+        (p, c) for p in compared for c in p["changes"] if c["type"] == "Check removal"
+    ]
+    for p, c in gone:
+        if c["kind"] != "bom":
+            continue
+
+        def key(change):
+            return change["record"]["item"], change["record"]["name"].casefold()
+
+        match = next(
+            (
+                (q, n)
+                for q in compared
+                if q is not p
+                for n in q["changes"]
+                if n["type"] == "Check addition"
+                and n["kind"] == "bom"
+                and key(n) == key(c)
+            ),
+            None,
+        )
+        if match:
+            q, n = match
+            q["changes"].remove(n)
+            c.update(
+                type="Moved to another sheet"
+                if c["record"] == n["record"]
+                else "Changed",
+                new=n["new"],
+                b=n["b"],
+                b_sheet=q["b"],
+            )
+    summary = {}
+    counted = set()
+    for p in compared:
+        for c in p["regions"] + p["changes"]:
+            # A title or parts value repeated on several sheets is one change to the package.
+            key = c.get("kind") in ("title", "bom") and (
+                c["type"],
+                c["kind"],
+                c["field"],
+                c["old"],
+                c["new"],
+            )
+            c["repeat"] = bool(key and key in counted)
+            if not c["repeat"]:
+                summary[c["type"]] = summary.get(c["type"], 0) + 1
+            counted.add(key)
+    if added:
+        summary["Sheet added"] = len(added)
+    if removed:
+        summary["Sheet removed"] = len(removed)
+    return {
+        "pairs": out,
+        "added_sheets": [s["id"] for s in added],
+        "removed_sheets": [s["id"] for s in removed],
+        "summary": summary,
+        # Same bytes on both sides: nothing can differ, and the reviewer should know why.
+        "identical": scope[0]["files"] == scope[1]["files"],
+        # Absence can only be reported once every sheet was read and every pair was accepted.
+        "complete": len(compared) == len(out) and all(p["aligned"] for p in compared),
+    }
 
 
 @app.get("/api/tiles/{s}/{z}/{x}/{y}")
@@ -404,17 +754,14 @@ def tile(s: int, z: int, x: int, y: int):
 def evidence(i: int):
     with store.db() as d:
         r = require(d.execute("select * from records where id=%s", (i,)).fetchone())
-    src = sheet(r["sheet"])
-    l, t, u, v = r["box"]
-    area = (max(0, l - 0.009), max(0, t - 0.009), min(1, u + 0.009), min(1, v + 0.009))
     return Response(
-        drawing.png(drawing.render(src["path"], src["page"], 2600, area)),
-        media_type="image/png",
+        drawing.evidence(sheet(r["sheet"]), r["box"]), media_type="image/png"
     )
 
 
 @app.post("/api/vision/{i}")
-def transcribe(i: int):
+def transcribe(i: int, response: Response):
+    """Ask for one cloud reading now. A throttled request is queued for the worker."""
     key, model = vision.configuration()
     require(
         key and model,
@@ -427,14 +774,132 @@ def transcribe(i: int):
     require((box[2] - box[0]) * (box[3] - box[1]) < 0.20, "Region too large", 422)
     crop = evidence(i).body
     try:
-        return {
-            "text": store.cached(
-                "vision" + model + hashlib.sha256(crop).hexdigest(),
-                lambda: vision.suggest(crop, key, model),
-            )
-        }
-    except Exception:
+        text = store.cached(
+            "vision" + model + hashlib.sha256(crop).hexdigest(),
+            lambda: vision.suggest(crop, key, model),
+        )
+    except vision.Busy as busy:
+        store.suggestion(i, model, wait=busy.retry_after)
+        response.status_code = 202
+        return {"state": "waiting", "retry_in": busy.retry_after}
+    except (
+        httpx.HTTPError,
+        ValueError,
+        AttributeError,
+        KeyError,
+        IndexError,
+        TypeError,
+    ):
         raise HTTPException(503, "Vision unavailable. Verify manually or retry later.")
+    store.suggestion(i, model, text=text)
+    return {"state": "done", "text": text}
+
+
+@app.get("/api/vision/{i}")
+def suggestion(i: int):
+    with store.db() as d:
+        return require(
+            d.execute(
+                """select record,state,text,calls,error,model,
+                greatest(0,retry_at-extract(epoch from now())) as retry_in
+                from suggestions where record=%s""",
+                (i,),
+            ).fetchone()
+        )
+
+
+class Assist(BaseModel):
+    enabled: bool
+
+
+@app.put("/api/projects/{project}/assist")
+def assist(project: str, e: Assist):
+    """Opt a project in or out of cloud readings for its uncertain regions."""
+    with store.db() as d:
+        require(
+            d.execute(
+                "update projects set assist=%s where name=%s", (e.enabled, project)
+            ).rowcount
+        )
+        queued = store.request_suggestions(d, project=project) if e.enabled else 0
+        if not e.enabled:
+            d.execute(
+                """delete from suggestions g using records c, sheets s, revisions r
+                where g.state='waiting' and c.id=g.record and s.id=c.sheet
+                and r.id=s.revision and r.project=%s""",
+                (project,),
+            )
+    return {"assist": e.enabled, "queued": queued}
+
+
+class Region(BaseModel):
+    sheet: int
+    box: tuple[float, float, float, float]
+
+
+@app.post("/api/records/{i}/anchors", status_code=201)
+def add_anchor(i: int, e: Region):
+    """Attach one more source region, for evidence split across a sheet or sheets."""
+    require(store.valid_box(e.box), "Select a region within the sheet.", 422)
+    with store.db() as d:
+        require(d.execute("select 1 from records where id=%s", (i,)).fetchone())
+        try:
+            store.anchor(d, i, e.sheet, e.box)
+        except (errors.CheckViolation, errors.ForeignKeyViolation):
+            raise HTTPException(
+                422, "Evidence must come from a sheet of the same revision."
+            )
+
+
+@app.delete("/api/records/{i}/anchors/{n}")
+def remove_anchor(i: int, n: int):
+    """Detach the n-th further source region, counted from zero in the order records list them."""
+    with store.db() as d:
+        gone = d.execute(
+            """delete from anchors where id=(select id from anchors where record=%s
+                order by id offset %s limit 1) returning id""",
+            (i, max(n, 0)),
+        ).fetchone()
+    require(gone and n >= 0)
+    return {}
+
+
+@app.get("/api/projects/{project}/callouts")
+def callouts(project: str, type: str = "", q: str = ""):
+    """Dimensions, tolerances and notes with parsed limits and their source location."""
+    kinds = ["dimension", "tolerance", "gdt", "thread", "finish", "note", "balloon"]
+    require(type in ["", *kinds], "Use one of: " + ", ".join(kinds), 422)
+    with store.db() as d:
+        require(
+            d.execute("select 1 from projects where name=%s", (project,)).fetchone()
+        )
+        return d.execute(
+            """select r.id as record, c.type, r.fields->>'text' as text,
+                c.nominal, c.upper, c.lower, c.unit, c.symbol,
+                f.name as file, s.revision, s.id as sheet, s.page+1 as page, r.box,
+                r.method, r.flag>0 as uncertain, r.version>0 as edited
+            from callouts c join records r on r.id=c.record
+            join sheets s on s.id=r.sheet join files f on f.id=s.file
+            join revisions v on v.id=s.revision
+            where v.project=%(project)s and (%(type)s='' or c.type=%(type)s)
+                and (%(q)s='' or strpos(lower(r.fields->>'text'),lower(%(q)s))>0)
+            order by s.revision, s.id, r.id""",
+            {"project": project, "type": type, "q": q.strip()},
+        ).fetchall()
+
+
+@app.get("/api/sheets/{sid}/attempts")
+def attempts(sid: int):
+    """Every extraction try for one sheet, including interrupted and retried ones."""
+    sheet(sid)
+    with store.db() as d:
+        return d.execute(
+            """select a.n,a.outcome,a.records,a.error,
+            to_char(a.started,'YYYY-MM-DD HH24:MI:SS') as started,
+            round(extract(epoch from a.finished-a.started)::numeric,2) as seconds
+            from attempts a join jobs j on j.id=a.job where j.sheet=%s order by a.id""",
+            (sid,),
+        ).fetchall()
 
 
 @app.post("/api/table/{sid}")
@@ -457,7 +922,9 @@ def check_table(sid: int):
         422,
     )
     require(
-        all(abs(u["box"][3] - v["box"][1]) < 0.002 for u, v in zip(rows, rows[1:])),
+        all(
+            abs(u["box"][3] - v["box"][1]) < 0.002 for u, v in itertools.pairwise(rows)
+        ),
         "Table is discontinuous. Review individually.",
         422,
     )
@@ -469,7 +936,14 @@ def check_table(sid: int):
             "table-v1:" + model + str(len(rows)) + hashlib.sha256(crop).hexdigest(),
             lambda: vision.read_table(len(rows), crop, key, model),
         )
-    except Exception:
+    except (
+        httpx.HTTPError,
+        ValueError,
+        AttributeError,
+        KeyError,
+        IndexError,
+        TypeError,
+    ):
         raise HTTPException(
             503,
             "Could not verify one response per row. Retry later or review manually.",
@@ -517,7 +991,7 @@ def model(file: UploadFile):
             )
             require(out.stat().st_size < 40000000)
             return json.loads(out.read_text())
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):
             raise HTTPException(
                 422, "Cannot tessellate this model within the preview limits."
             )
