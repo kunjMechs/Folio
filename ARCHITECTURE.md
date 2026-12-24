@@ -1,72 +1,178 @@
-# How Folio processes drawings
+# Architecture and trade-offs
 
-## Local topology
+1. [Overview](#1-overview)
+2. [What is read by code and what by AI](#2-what-is-read-by-code-and-what-by-ai)
+3. [Resolution, cropping and vector parsing](#3-resolution-cropping-and-vector-parsing)
+4. [Spatial coordinate mapping](#4-spatial-coordinate-mapping)
+5. [Revision comparison](#5-revision-comparison)
+6. [Database and traceability](#6-database-and-traceability)
+7. [Jobs, failures and rate limits](#7-jobs-failures-and-rate-limits)
+8. [Trade-offs](#8-trade-offs)
+9. [Limits on dense industrial blueprints and how to scale](#9-limits-on-dense-industrial-blueprints-and-how-to-scale)
+10. [Hosted demo](#10-hosted-demo)
+11. [Security](#11-security)
 
-A React/TypeScript viewer calls a FastAPI server on loopback. The browser polls while work remains. The API streams multipart inputs to UUID directories, checks PDF or image decoding and package limits (100 MB, 50 sheets, 150 megapixels per raster, 25 MB per STEP model), and commits the revisions, sheets and jobs together. For an A/B upload both sides pass validation before any jobs become visible. A rejected pair leaves no partial revision. The launcher starts a worker thread that claims PostgreSQL jobs with `FOR UPDATE OF j SKIP LOCKED` and runs each extraction in a separate child. Workers commit a lease before processing so a second worker can take another available sheet. PostgreSQL provides row locking, transactional updates and foreign keys. It adds a running database service to setup. The API serializes PDF rendering within its process. One administrator login, checked by `POST /api/login`, opens a seven day session in an HttpOnly cookie. Without it the server answers only the login screen and its assets. Sessions live in memory, so a restart ends them. Five wrong tries pause an address for five minutes. There are no separate users or roles, and no parser sandbox.
+## 1. Overview
 
-## PostgreSQL storage
+```
+Browser (React, TypeScript)
+   |  upload, view, correct
+FastAPI server ---------- PostgreSQL (records, history, jobs)
+   |                          |
+   |  original files          |  next sheet
+   v                          v
+Upload folder <--------- Worker: one child process per sheet
+                              |-- PyMuPDF: vector text and lines
+                              |-- Tesseract and OpenCV: scans
+                              |-- Open Cascade and ezdxf: STEP and DXF
+                              |-- Gemini: optional, one crop at a time
+```
 
-The API and extraction children connect through Psycopg 3. [The schema](app/schema.sql) is the reference. The main tables and what each is for:
+What happens to an upload:
 
-| Table | Holds | Integrity kept in the database |
+1. The server checks the file type, size and page count, then saves the original.
+2. Each sheet becomes one job in the database.
+3. The worker reads the title block, parts list, dimensions, tolerances and notes. Each value is stored with its place on the sheet.
+4. When both revisions are read, the server pairs the sheets and compares them.
+5. The engineer checks each change against its source and corrects it if needed. Every correction is kept in the history.
+
+| Code | Job |
+| --- | --- |
+| `app/api.py` | REST API and login |
+| `app/drawing.py` | File checks and page rendering |
+| `app/extract.py` | Title block, parts list, callouts and OCR |
+| `app/gdt.py` | Tolerance symbols on scans |
+| `app/cad.py` | STEP and DXF |
+| `app/compare.py` | Sheet alignment and changes |
+| `app/worker.py`, `app/vision.py` | Job queue and Gemini requests |
+| `web/src` | Viewer |
+
+## 2. What is read by code and what by AI
+
+| Source | Method | Why |
 | --- | --- | --- |
-| projects, revisions | A named project, its opt-in for cloud readings and its lettered revisions | One label per project. Deleting a project removes everything below it. |
-| files | One row per upload with original name, SHA-256, size and a path relative to the upload directory | Digest format. The path is unique. |
-| sheets | One page of one file | A page appears once per file. |
-| records | Every extracted or manually added value with its normalized box, raw fields, reviewed fields and version | Kind is title, bom or callout. The box must lie inside the sheet with left before right and top before bottom. |
-| parts | Item, name, numeric quantity, material and part number of each parts row | Parent links live on records. A trigger requires the parent to be a parts row of the same revision and rejects loops. |
-| callouts | Type (dimension, tolerance, gdt, thread, finish, note, balloon) with nominal, upper and lower limits, unit and symbol. A tolerance stores its limits as deviations from the nominal. A MAX or MIN dimension stores the limit itself. | Type list. Upper is never below lower. |
-| anchors | Further source regions of one record, for evidence that is split | A trigger rejects a sheet from another revision. |
-| history | Each correction with old and new values, reviewer, reason, time and the source box at that moment | Reviewer and reason cannot be blank. |
-| jobs, attempts | One extraction job per sheet and one row per try | State list. A lease token guards completion. |
-| suggestions | Queued and finished cloud readings with a count of requests actually sent | State list. |
-| pairings | Sheet pairs a reviewer confirmed | A sheet pairs once per side. |
-| cache | OCR text per crop and comparison results per file pair | Entries older than 30 days are removed at launch. |
+| Text in a vector PDF, SVG or DXF | Read directly | Exact, fast and free |
+| Scans and images | Tesseract OCR on this computer | No drawing leaves the computer |
+| Tolerance symbols on scans | Matched by shape | English OCR has no such symbols |
+| STEP models | Geometry kernel | Exact sizes, holes and volume |
+| Regions that stay unclear | Gemini, only if the user opts in | Sends one small crop, never the whole sheet |
 
-Every parts row and callout reaches its evidence through record → sheet → file plus the box. `GET /api/projects/{name}/bom` walks assemblies with a recursive query and returns the item path, file, page and box of each occurrence. `GET /api/projects/{name}/callouts` does the same for dimensions and tolerances and filters by type. Unreadable quantities stay in the raw fields with a null numeric quantity. A sheet-level lock serializes edits that can change parent links. The audit event and corrected values share one transaction.
+A Gemini reading is only a suggestion. A record changes only when a person saves a correction.
 
-The layout carries a version number. Folio refuses to start on a database created by an older layout and asks for an empty one. Schema migration is not implemented.
+## 3. Resolution, cropping and vector parsing
 
-The normal workspace uses the public schema of the configured database. Test tools create a random schema, pass its name to child processes and drop it on normal exit. Original uploads remain on disk. `DELETE /api/projects/{name}` removes the rows, the upload folders and cached comparisons of files no other project uses. A multi-host installation would need shared storage and a connection pool.
+**Vector files.** PyMuPDF returns each word with its position and angle. The parser groups words into lines and table columns along the direction of the text, so rotated sheets work. Images placed inside a vector PDF are read separately with OCR.
 
-## Resolution, coordinates and provenance
+**Scans.**
 
-PyMuPDF reads native text spans. The parser groups table columns in the dominant text direction, then maps their boxes into visible coordinates using the difference between text orientation and page rotation. This handles both a rotated sheet and a CAD export with pre-rotated text. Embedded images on searchable sheets are processed separately. Raster processing removes long table lines and runs English Tesseract over overlapping crops of up to 3800 × 2850 pixels. Each overlapping tile owns word centers up to the midpoint of its overlap. The parser drops fragments clipped against interior tile edges. Words longer than the overlap may still be missed. Cached tile text survives restarts. Sheets up to about A3 are rasterized whole. Larger sheets are rendered and read one 300 dpi tile at a time, which bounds memory and keeps fine print legible. The same applies to image files. An A0 sheet at 300 dpi (140 megapixels, 16 dense NIST drawings) took 72 seconds and 0.9 GB against the 270 second sheet limit on an Apple M5. A slower computer has less margin. Each tile is read twice, as a block and as sparse text, and numbers found only by the sparse pass are added, because the block pass drops small print under large print. The orientation of a large sheet is decided by confident words on its three busiest tiles. SVG uploads are converted once to PDF so their text and linework stay vector. TIFF is read like PNG, and a multi-page TIFF is split into one lossless PNG per frame at import. When CAD exports contain little usable text, additional OCR passes look for dimensions rendered as outlines. For sideways scans the extractor tries right-angle orientations and maps detections back to the original page. Once the main text orientation is established on a full scan, a sparse OCR pass reads vertical dimensions. It rejects candidates centered on an existing record. OCR cache keys include the segmentation mode. Native bracketed alternate units are separated from adjacent primary dimensions, and a large part identifier inferred from another label remains flagged for verification. Local pixel checks inspect enclosed spaces in a potential diameter sign and the lower bar of a potential plus-minus sign. They can still fail on dense hatching, damaged symbols or tiny text. Retain the original for inspection.
+- Sheets up to about A3 are rendered whole. Larger sheets are read as 300 dpi tiles, so small print stays readable and memory stays limited.
+- OCR runs on overlapping crops of up to 3800 × 2850 pixels. Each crop keeps only the words centered in its own area, so a word in the overlap is counted once.
+- Each tile is read twice: as a block of text and as scattered text. The second pass finds small numbers that the first one drops under large print.
+- Sideways scans and vertical dimensions are read in turned passes and mapped back.
 
-Boxes are normalized left, top, right, bottom in the visible sheet. For an OCR point at pixel x within a tile, use regionLeft + (tileLeft + x) / imageWidth × regionWidth and likewise for y. The viewer uses the same fractions for its CSS overlays on a fitted drawing. It fetches only visible tiles for the current zoom over a low-resolution base. Every record retains the sheet ID, which links to its revision, original filename, file digest and page. New multi-file imports store a filename per sheet. Older imports without this mapping fall back to the revision name. Review crops come from that file.
+**Parts lists.** Columns come from the header on vector sheets and from the ruled lines on scans. Unclear item numbers and quantities are read again cell by cell. Dotted numbers such as 3.1 are linked to their parent, item 3. Wrapped rows are joined, and a list may continue on the next sheet.
 
-## CAD files
+**Callouts.** Text is sorted into dimension, tolerance, geometric tolerance, thread, finish, note or balloon. Tolerances also store their upper and lower limits as numbers.
 
-`app/cad.py` converts STEP and DXF in a child process with a 120 second limit, so a damaged file cannot stop the server. Both become vector PDF sheets, and everything after that point is the shared path: queue, extraction, tracing, comparison and correction.
+**STEP and DXF.** Both are turned into vector PDF sheets, and then follow the same path as any drawing. A STEP model gets three views, overall size, hole diameters, volume and a parts list. Its 3D shape is stored for the 3D view.
 
-For STEP, Open Cascade reads the solids, names, materials and product structure. Hidden-line removal draws top, front and right views at a standard scale, anchored at the lower corner of the model, so two revisions land on the same place. Cylindrical faces that open inward and run along an axis give the hole diameters. The assembly tree becomes a parts list with dotted item numbers, which fills the same parent links as a printed list. The mesh and exact volume are stored beside the sheet for the 3D view. The sheet states that it is generated. It cannot show tolerances that exist only on a printed drawing, and angled holes and embedded PMI are not listed. A size change that alters the scale makes many views differ. A change inside the part that no view shows appears only as a changed volume.
+Unclear readings are flagged **Needs review**.
 
-For DXF, ezdxf draws the linework and Folio writes the original strings beside it as selectable text, so no OCR is involved. Tolerance entities are drawn as cells with the proper symbols. Images referenced by a DXF are shown as empty outlines and never opened, because the path could name any file on this computer. Each paper layout with content becomes a sheet, or model space if there is none. DWG is a closed format and needs saving as DXF first.
+## 4. Spatial coordinate mapping
 
-## Records and changes
+Every box is stored as left, top, right and bottom, each from 0 to 1. The origin is the top left corner of the sheet as a person sees it, after page crop and rotation.
 
-Label aliases identify title fields. Column starts from a header split BOM rows. For a ruled scan, line intersections locate four-column grids and separate the individual row crops. When a small ruled table contains unreadable numeric cells, additional local OCR passes inspect the item and quantity columns without adjacent text or grid lines. A proposed item repair needs a reading from the cell and support from nearby item numbers. A conflicting duplicate or a distinct numeric code requires an additional isolated crop. Dotted and zero-padded codes are preserved. Unreadable quantities require agreement across passes. These are heuristics, so the reviewer sees a verification flag. Cell borders, unusual numbering and low-resolution labels can still cause mistakes. A separate parts table supports queries by item, name, quantity and material. After insertion or correction, dotted item numbers link to a unique parent anywhere on the same sheet. Missing and ambiguous parents stay unlinked and flagged. Repeated sheets are separate occurrences. A cell wrapped onto a second line joins its row. A parts list continued on another sheet is read without its header when at least two four-cell rows line up, and a child there links to a unique parent on any sheet of the revision. A separate part-number column is stored beside the row. Callouts are typed from their text, and a bare number inside a drawn circle is a balloon. A header at the bottom of a list is read upward, and a header-less continuation page reuses the columns of the nearest earlier page. On scans, ruled tables of five to eight columns are read cell by cell, stacked limits are joined, a circled number is a balloon, and a ruled control frame is read in two parts. English OCR has no tolerance symbols, so `app/gdt.py` thins the first cell to its center lines and matches it against drawn outlines of the 14 symbols. A shape that fits none clearly is shown as a question mark. The other cells are read by OCR. Every frame from a scan stays flagged for the reviewer. A title label is paired with the value beside it or beneath it. A scan row is flagged only for low OCR confidence, a repaired cell, a non-numeric quantity, a symbol or a control frame. Arbitrary nesting without dotted numbers, composite feature control frames and multilingual OCR require manual checks. Raw fields remain alongside effective values. Reviewers can draw a box and add a missing title field, callout or BOM row. Manual observations start with empty machine evidence, a source box and an audit event. The server rejects inverted, empty and out-of-page regions. A version check protects updates and the audit entry and updated parts row commit together.
+For a word at pixel `x` in a tile of an image:
 
-Sheet number matches take priority over position. Manual selectors override these suggestions during review. Fields match by key, BOM rows by name and item number, and annotations by nearby position. The matcher reserves unchanged occurrences before pairing changed ones. Unmatched records require review. On equal-size, unshifted raster pairs up to 24 megapixels, the server separates one-sided OCR detections if the original pixels in the region and its three-pixel border match exactly. JSON and the viewer retain those discrepancies. Manual entries and corrected values remain in the comparison. Pixel comparison renders both sheets to a working width up to 1800 pixels, masks vector text and recognized OCR areas, aligns translation by phase correlation and groups unmatched ink with morphology. The cached comparison includes both page identities and the OCR mask coordinates so a later extraction cannot silently reuse geometry based on different masks. A unique similar component can indicate a move. Each box is mapped back to the corresponding original. Alignment first tries a pure shift. If that leaves more than 40 unexplained regions, matched ORB features estimate rotation, uniform scale and shift with RANSAC, followed by a residual shift correction. The estimate is rejected below 30 inliers, beyond 15 degrees or outside 0.8 to 1.25 scale, and an unaligned pair reports no changes. Ink outside the other scan's frame is ignored. Tests turn and resize a scan by up to 5 degrees and 5 percent and require zero changes on the same sheet and the same change types on the revision. The result carries the transform, angle and scale. The overlay shifts A into B coordinates using the measured translation. Split panes retain their original coordinates. Missing, repeated or inconsistent identifiers require manual confirmation before comparison and paired export. `GET /api/revisions/{a}/{b}/changes` compares whole revisions. It pairs sheets by reviewer confirmation, then unique printed sheet number, then remaining order, lists sheets present on one side only, and counts changes by type. A parts row that only moved to another sheet becomes one change. The summary is marked incomplete until every sheet is read, every pair is accepted and every pair aligns, so an unread region never reads as a deletion. Turns beyond 15 degrees, perspective distortion, repeated shapes and small edits may cause rejected, false or missed changes. Full CAD topology matching is outside this implementation.
+```
+position = regionLeft + (tileLeft + x) / imageWidth * regionWidth
+```
 
-## Drawing workspace
+The vertical position works the same way. Because boxes are fractions of the sheet, they fit at every zoom level. The viewer loads only the tiles on screen, places the boxes with the same fractions, and cuts the evidence crop from the original page.
 
-React keeps the revision pair, sheet selection, view and selected change in the workspace. Change numbers follow the full geometry list and then the record list. The data grid, drawing boxes and standalone HTML report use this same order. The split panes share a zoom level and pan offset. A selected change stays active when switching between overlay and split views.
+## 5. Revision comparison
 
-The properties panel crops the original page previews using normalized source coordinates and outlines the source box. A moved feature shows its own region on each revision. For an addition or removal, the opposite preview shows the corresponding location for visual inspection. Record previews follow their own boxes. Mark confirmed posts to `POST /api/records/{id}/confirm` with the record version, reviewer and reason. It clears the review flag, leaves the fields and version unchanged and writes a history row whose old and new values are equal. The screen and the report show such a row as a confirmation. A record that is not flagged, or whose version has moved on, answers 409. Further source regions are stored as anchors and shown as extra crops. `DELETE /api/records/{id}/anchors/{n}` detaches the n-th one, counted from zero. Adding and removing a region both require a reviewer and a reason and write a history row with the region. `history.action` names each step as `edit`, `confirm`, `source_added` or `source_removed`. Only `edit` changes a value, and the Confirmed status reads `confirm` rows alone. Correct value edits the persisted record, normally B or A for a proposed removal, in a form inside the panel. A save triggers a reload and comparison. Sheet pairs, change counts and the package summary come from the revision comparison endpoint. Confirm pair and the B page list store the reviewer's pairing.
+**Pair the sheets.** Sheets pair by a choice the reviewer confirmed, then by printed sheet number, then by order. If part or sheet numbers differ or are missing, the reviewer must confirm the pair first.
 
-The overlay tint is a browser display setting. Revision A is tinted red, revision B green, and the two are multiplied, so ink present in both reads black. Revision A is drawn in B's frame with the inverse of the alignment transform, so shifted, turned or resized scans coincide. None of this touches the source, extraction pixels, evidence, corrections or exports. A and B views show one unaltered page. Single-revision mode removes the comparison controls. The 3D dialog opens the stored STEP model of either revision, loads Three.js on demand and disposes its geometry and renderer on close.
+**Align them.** A simple shift is tried first. If too much still differs, matching points in both images give the rotation, scale and shift. A poor match is rejected instead of reporting false changes.
 
-## Local operation
+**Find visual changes.** Both sheets are rendered up to 1800 pixels wide. Text is masked, and the remaining ink is compared and grouped into regions. A region is added, removed or moved. A moved feature counts once and shows both places.
 
-The launcher logs the sheet ID, processing duration, record count and attempt. `GET /api/health` returns aggregate queue counts, Tesseract English availability and whether a vision key is configured. It makes no external request. The browser sends both file lists to `POST /api/projects/{project}/revisions` as multipart fields `files` and `second`. The response contains revision IDs. Poll `GET /api/projects/{project}` for per-sheet state. `GET /api/compare/{a}/{b}` takes sheet IDs. A 409 requires checking readiness and sheet identity. Only supply `confirmed=true` after manually verifying an uncertain match.
+**Find data changes.** These are compared as values, not as pixels:
 
-## Recovery and growth
+| Data | Matched by |
+| --- | --- |
+| Title fields | Field name |
+| Parts | Name and item number |
+| Dimensions, tolerances and notes | Position on the aligned sheet |
 
-Each sheet is one job. A worker takes it with an atomic 300 second lease and its child process times out at 270 seconds. Records and the done state commit together, so a sheet is either complete or absent and a retry cannot duplicate rows. A sheet gets up to three tries in total, with a doubling wait and jitter, starting at 5 seconds. Other sheets continue meanwhile. An expired lease returns the job to the queue, a late completion from the earlier holder is refused, and the launcher requeues anything left running by a previous process. Every try is logged with its outcome and is available from `GET /api/sheets/{id}/attempts`. After the third failure the sheet is marked failed and can be retried by hand. Completed sheets stay available throughout.
+A reordered parts row is not a change. A tolerance change also says whether the limits became tighter. The summary stays marked as incomplete until every sheet is read and paired, so an unread area is never reported as removed.
 
-Inside a sheet, OCR text is stored per crop under a content key. A sheet interrupted between crops resumes with the finished crops and sends only the remaining ones to Tesseract.
+## 6. Database and traceability
 
-Cloud readings are separate from extraction. A project must opt in and a key must be configured. Then up to 12 uncertain, unreviewed regions per sheet, each below 20 percent of the sheet, are queued. The worker sends one crop per request when no sheet is waiting. HTTP 429, 500, 502, 503 and 504, timeouts and dropped connections reschedule the request after the provider's Retry-After, as seconds or a date. Six sent requests without an answer end as a visible failure. Requests sent are counted before they leave, apart from stored results, because a timed-out request may still have reached the provider. An on-demand request from the reviewer retries briefly in place and joins the same queue when the provider asks for a long pause. A reading is a suggestion. Only a saved correction changes a record. The app uses Gemini generateContent with a JSON schema. For a table the server validates the cell types and row count before associating suggestions with record IDs in reading order. A plausible but incorrect transcription can still pass validation.
+[schema.sql](app/schema.sql) is the full definition.
 
-For larger installations separate uploads from parsing with sandboxed workers, add quotas and deletion policies, use object storage and a transactional shared job queue, and add per-user access control before exposing any endpoint. Benchmark the largest supported pages and real manufacturing layouts before increasing concurrency. Review dependency licensing including PyMuPDF (AGPL) and Open Cascade (LGPL) before redistribution.
+| Tables | Hold |
+| --- | --- |
+| `projects`, `revisions`, `files`, `sheets` | Which file and page a value came from |
+| `records` | Every value with its box, the machine reading and the reviewed value |
+| `parts` | Item, name, quantity, material and part number. The parent link is in `records` |
+| `callouts` | Type, nominal value, limits and unit |
+| `anchors` | Extra source regions of a record |
+| `history` | Old value, new value, reviewer, reason and time |
+| `jobs`, `attempts`, `suggestions` | Work queue, each try and cloud readings |
+| `pairings`, `cache` | Confirmed sheet pairs and stored results |
+
+Every part and tolerance leads back to its file, revision, sheet and box. The database refuses a box outside the sheet, a source from another revision and a parts loop. The correction and its history entry are saved together. If two people edit the same record, the later save is refused instead of overwriting the first.
+
+## 7. Jobs, failures and rate limits
+
+- **Asynchronous.** Uploads return at once. The browser shows the progress of each sheet.
+- **Isolated.** Each sheet runs in its own process with a 270 second limit. One bad sheet does not stop the others.
+- **Checkpointed.** Finished sheets stay finished. OCR text is saved per crop, so an interrupted sheet continues where it stopped.
+- **No duplicates.** The records and the done state of a sheet are saved together.
+- **Retries.** A sheet gets three tries with growing waits. After that it is marked failed and can be retried by hand.
+- **Restart.** Unfinished sheets go back to the queue when the server starts.
+- **AI limits.** On HTTP 429, server errors and timeouts the request waits as long as the provider asks. After six unanswered requests it is marked failed. The drawing stays usable without it.
+
+## 8. Trade-offs
+
+| Decision | Gain | Cost |
+| --- | --- | --- |
+| Rules and local OCR first, AI only on request | Private, free and repeatable | Unusual layouts need manual correction |
+| PostgreSQL as database and job queue | One service to run, and safe updates | Must be installed for local use |
+| STEP and DXF converted to PDF sheets | One path for reading, comparing and correcting | Angled holes and tolerances stored inside the STEP model are not read |
+| Visual changes found from pixels | Works for scans and vector files alike | Very small edits can be missed |
+| Poor alignment is rejected | Few false changes | Some difficult pairs give no visual result |
+| Uncertain values are flagged, not hidden | The engineer knows what to check | More manual checks on poor scans |
+| One process per sheet | A crash or slow sheet stays contained | Some extra start time per sheet |
+
+## 9. Limits on dense industrial blueprints and how to scale
+
+| Limit today | Effect on a dense sheet | Next step |
+| --- | --- | --- |
+| One process reads a sheet tile by tile | A dense A0 scan took 72 seconds and 0.9 GB on an Apple M5. A slower computer may reach the 270 second limit | Make each tile its own job and use several workers |
+| English OCR reads small or crossed text | Text on hatching, under lines or in other languages can be missed or misread | Train a detector on labeled industrial sheets and send only its crops to OCR or a vision model |
+| Tables are found by rules | Merged cells, unusual headers and nesting without dotted numbers need manual work | Add a table model and keep the rules as a check |
+| Changes are found at 1800 pixels width | Tiny edits can disappear and close edits can merge | Compare tile by tile at full resolution, and compare lines directly in vector files |
+| One alignment for the whole sheet | Warped scans or separately moved views give false changes or are rejected | Align each view on its own |
+
+On 12 public industrial sheets, all 159 selected values were found, but only after four fixes made on those same sheets. This does not predict accuracy on new blueprints.
+
+For many users: run workers on separate machines, move files to object storage, put a connection pool in front of PostgreSQL, and add user accounts and quotas.
+
+## 10. Hosted demo
+
+The [live demo](https://folio.137-23-38-12.sslip.io:6060) runs on one Oracle Cloud virtual machine with 2 cores and 1 GB of memory. Caddy provides HTTPS and passes requests to Folio. Folio has its own database and a memory limit. Gemini is off.
+
+Vercel, Netlify and Cloudflare functions were not used. A sheet can take minutes, Tesseract and Open Cascade are native programs, and the worker must keep running between requests.
+
+The cost is one small machine that does not grow with load. Run large scans locally.
+
+## 11. Security
+
+- One administrator login, checked by the server. There are no separate users or roles.
+- Five wrong tries block an address for five minutes. A session lasts seven days and ends when the server restarts.
+- Uploads are limited to 100 MB and 50 sheets per revision, 150 megapixels per image and 25 MB per STEP model.
+- Files are read in separate processes, but not in a sandbox. Use trusted files.
+- Check the licenses of PyMuPDF (AGPL) and Open Cascade (LGPL) before commercial use.

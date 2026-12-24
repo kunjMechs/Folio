@@ -10,7 +10,6 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 fixed = {
     ".gitignore",
-    "ACCEPTANCE.md",
     "ARCHITECTURE.md",
     "README.md",
     "TEST_RESULTS.md",
