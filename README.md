@@ -26,15 +26,19 @@ No time to sign in? Open [the sample report](docs/example.html) in a browser.
 
 ## Start locally
 
-Unzip, then open a terminal in the `Folio` folder.
+The repository is private, so your GitHub account needs access before you can clone it. The web app is built once after cloning, which needs Node.js 22.12 or newer.
 
 ### macOS
 
 Needs [Homebrew](https://brew.sh).
 
 ```sh
-brew install uv tesseract postgresql@17
+brew install git node uv tesseract postgresql@17
 brew services start postgresql@17
+git clone https://github.com/kunjMechs/Folio.git
+cd Folio
+npm --prefix web ci
+npm --prefix web run build
 uv run --frozen python folio.py
 ```
 
@@ -42,10 +46,15 @@ uv run --frozen python folio.py
 
 ```sh
 sudo apt update
-sudo apt install -y curl postgresql tesseract-ocr libgl1
+sudo apt install -y git curl postgresql tesseract-ocr libgl1
+sudo snap install node --classic --channel=24
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source ~/.local/bin/env
 sudo -u postgres createuser --createdb "$USER"
+git clone https://github.com/kunjMechs/Folio.git
+cd Folio
+npm --prefix web ci
+npm --prefix web run build
 uv run --frozen python folio.py
 ```
 
@@ -54,12 +63,23 @@ uv run --frozen python folio.py
 1. Install. Choose a PostgreSQL password when asked.
 
 ```powershell
+winget install -e --id Git.Git
+winget install -e --id OpenJS.NodeJS.LTS
 winget install -e --id astral-sh.uv
 winget install -e --id UB-Mannheim.TesseractOCR
 winget install -e --id PostgreSQL.PostgreSQL.17 --interactive
 ```
 
-2. Open a new PowerShell in the `Folio` folder and start. Replace `YOUR_PASSWORD`.
+2. Open a new PowerShell. Download and build Folio.
+
+```powershell
+git clone https://github.com/kunjMechs/Folio.git
+cd Folio
+npm.cmd --prefix web ci
+npm.cmd --prefix web run build
+```
+
+3. Start in the same `Folio` folder. Replace `YOUR_PASSWORD`.
 
 ```powershell
 $env:PYTHONUTF8 = "1"
@@ -74,7 +94,7 @@ uv run --frozen python folio.py
 2. Sign in. Without `FOLIO_USERS`, the terminal prints a random login for this run
 3. The example shows **4 visual changes and 6 record changes**
 
-Press Ctrl+C to stop. Next time, run only the last command. On Windows, repeat step 2.
+Press Ctrl+C to stop. Next time, open a terminal in the `Folio` folder and run only the last command. On Windows, repeat step 3. After `git pull`, run the two `npm` commands again.
 
 The first start creates the `kunj_folio_assigement` database and all its tables.
 
@@ -82,6 +102,7 @@ The first start creates the `kunj_folio_assigement` database and all its tables.
 | --- | --- |
 | Cannot connect to PostgreSQL | Start PostgreSQL. If you set `FOLIO_DATABASE_URL`, check its user and password |
 | Scans are not read | Run `tesseract --list-langs` and check for `eng` |
+| Missing web build | Run the two `npm` commands above in the `Folio` folder |
 | Port 8042 is in use | Set the `PORT` environment variable to another number |
 
 Tested on Apple Silicon macOS. The app also runs on an Ubuntu 24.04 server. The accuracy check and all tests also ran on Windows 11 with PostgreSQL 18.4 and Tesseract 5.4.0.
@@ -145,7 +166,7 @@ The accuracy check needs only the setup above. On Windows, set the three `$env:`
 uv run python tools/score.py
 ```
 
-The full tests also need [Node.js](https://nodejs.org/en/download) and Google Chrome:
+The full tests also need Google Chrome:
 
 ```sh
 npm --prefix web ci
