@@ -1,6 +1,6 @@
 # Test results
 
-Measured on 24 December 2026 on an Apple M5 with 24 GB, macOS, PostgreSQL 17.10, Tesseract 5.5.2 and Python 3.12.
+Measured on 24 December 2026 on an Apple M5 with 24 GB, macOS, PostgreSQL 17.10, Tesseract 5.5.2 and Python 3.12. The automated tests and the accuracy check also ran on Windows 11, PostgreSQL 18.4 and Tesseract 5.4.0. Times, memory and the public drawing results for `valve.py` and `public_sample.py` are from the first machine.
 
 ## Summary
 
@@ -11,7 +11,7 @@ Measured on 24 December 2026 on an Apple M5 with 24 GB, macOS, PostgreSQL 17.10,
 | Rev A to Rev B, scanned pair | 4 of 4 visual and 6 of 6 data changes, 0 extra |
 | Same drawing, shifted scan | 0 false changes |
 | Parts and callouts with a valid source region | 34 of 34 vector, 18 of 18 scanned |
-| Automated tests | 312 Python, 26 Chrome, and 1 touch test on three phone and tablet profiles |
+| Automated tests | 343 Python (1 more is skipped on Windows), 27 Chrome, and 1 touch test on three phone and tablet profiles |
 
 These samples were made for Folio and used during development. The results show that the features work. They do not predict accuracy on other drawings.
 
@@ -53,7 +53,7 @@ peak extraction memory 292 MB
 | AI only where needed | Only the chosen crop is sent, and only after consent. Works without a key. | test_assist.py, test_vision.py |
 | Failures and rate limits | HTTP 429, timeouts, bad replies and crashes. Work continues without duplicates. | test_import.py, test_checkpoint.py |
 | Traceability | The database refuses a value without a valid source region. | score.py, test_postgres.py |
-| Login | Wrong login refused, no data without a session. | test_login.py |
+| Login | Wrong login refused, no data without a session. Several logins, and history keeps which one made a change. | test_login.py |
 
 ## Public drawings
 
@@ -91,7 +91,7 @@ The [live demo](https://folio.137-23-38-12.sslip.io:6060) was checked in Chrome:
 
 ## Known gaps
 
-- Windows was not tested.
+- Poor scans can still be misread, for example 3.1 as 34. Such a row is flagged for review, not corrected.
 - DWG files are not supported. Save them as DXF.
 - Angled holes and tolerances stored inside a STEP model are not read.
 - Scans turned by more than 15 degrees or photographed at an angle cannot be compared.

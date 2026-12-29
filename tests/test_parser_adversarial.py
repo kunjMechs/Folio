@@ -1,7 +1,7 @@
 import pymupdf as fitz
 import pytest
 
-from app import extract as module
+from app import raster as module
 from app.extract import classify, extract
 
 

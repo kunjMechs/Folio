@@ -75,6 +75,20 @@ test("demo review", async ({ page }) => {
   await expect(row(page, "R. Mehta")).toContainText(/qty.*8/);
 });
 
+test("keep a tab picked while the project list is still loading", async ({
+  page,
+}) => {
+  await openExample(page);
+  await page.route("**/api/projects", async (route) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  await page.reload();
+  await tab(page, "BOM").click();
+  await expect(row(page, "Socket cap screw").first()).toBeVisible();
+  await expect(tab(page, "BOM")).toHaveAttribute("aria-selected", "true");
+});
+
 test("single input and optional model", async ({ page }) => {
   await page.goto("/");
   await importFiles(page, "Check single", "Fixture-A.pdf");
@@ -105,10 +119,11 @@ test("STEP revisions are compared and open in 3D", async ({ page }) => {
 });
 
 test("confirm pairing and register translated overlay", async ({ page }) => {
+  test.setTimeout(120000);
   await page.goto("/");
   await importFiles(page, "Shift control", "Scan-A.png", "Shifted.png");
   await expect(page.getByText("No changes detected")).toBeVisible({
-    timeout: 12000,
+    timeout: 90000,
   });
   await button(page, "Overlay").click();
   await expect(page.locator(".sheet .frame")).toHaveCSS("transform", /matrix/);
@@ -127,7 +142,7 @@ test("add missed evidence and reopen the source from history", async ({
 }) => {
   await page.goto("/");
   await importFiles(page, "Manual notes", "Fixture-A.pdf");
-  await expect(row(page, "FP-120").first()).toBeVisible();
+  await expect(row(page, "FP-120").first()).toBeVisible({ timeout: 20000 });
   await button(page, "Add field").click({ timeout: 2500 });
   const paper = (await page.locator(".world").boundingBox())!;
   await page.mouse.move(

@@ -45,8 +45,6 @@ def changes(labels=None):
     A change counts only with the right type and, for regions, an overlap of at least 0.5
     with its label. Extra predictions are errors too. Runs before any correction exists.
     """
-    import resource
-
     from fastapi.testclient import TestClient
 
     from app import api, store, worker
@@ -140,6 +138,10 @@ def changes(labels=None):
     print(f"shifted control: {false} false changes")
     if false:
         problems["control"] = control["pairs"]
+    try:
+        import resource
+    except ImportError:
+        return problems
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     print(
         f"peak extraction memory {peak / (2**20 if sys.platform == 'darwin' else 2**10):.0f} MB"

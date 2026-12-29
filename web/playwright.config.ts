@@ -15,8 +15,10 @@ export default defineConfig({
     })),
   ],
   webServer: {
-    command: "PORT=8049 ../scripts/start --temporary",
+    command: "uv run --frozen python folio.py --temporary",
+    cwd: "..",
+    env: { PORT: "8049", FOLIO_USERS: "admin@gmail.com:Admin@1234" },
     gracefulShutdown: { signal: "SIGINT", timeout: 5000 },
-    url: "http://127.0.0.1:8049/api/projects",
+    url: "http://127.0.0.1:8049/",
   },
 });

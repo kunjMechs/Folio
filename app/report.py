@@ -110,7 +110,7 @@ def render(project, data, a, b, lookup):
                 f"<section><h3>{esc(h['source_name'])} · page {h['page'] + 1} · revision {h['revision']} · record {h['record']}</h3>"
             )
             out.append(
-                f"{esc(h['reviewer'])} · {esc(h['at'])} UTC · {esc(h['reason'])}"
+                f"{esc(h['reviewer'])} · signed in as {esc(h['account'])} · {esc(h['at'])} UTC · {esc(h['reason'])}"
             )
             old = json.loads(h["old"])
             if h["action"] != "edit":

@@ -8,10 +8,10 @@ from .drawing import render, serialized
 
 
 @serialized
-def gray(row, lettering=False):
+def gray(row, lettering=False, width=1800):
     """The sheet's linework with native text blanked, or with lettering=True where that text was."""
     im = cv.cvtColor(
-        np.array(render(row["path"], row["page"], 1800)), cv.COLOR_RGB2GRAY
+        np.array(render(row["path"], row["page"], width)), cv.COLOR_RGB2GRAY
     )
     text = np.zeros_like(im)
     if str(row["path"]).endswith(".pdf"):
@@ -57,6 +57,70 @@ def similarity(x, y):
     if not 0.6 < scale < 1.6 or abs(angle) > 15:
         return None
     return m
+
+
+def size(row):
+    with f.open(row["path"]) as d:
+        r = d[row["page"]].rect
+        return r.width, r.height
+
+
+def agree(x, y):
+    u, v = (x < 170).astype("uint8"), (y < 170).astype("uint8")
+    grown = [cv.dilate(i, np.ones((5, 5), np.uint8)) for i in (u, v)]
+    return min((u * grown[1]).sum() / u.sum(), (v * grown[0]).sum() / v.sum()) > 0.6
+
+
+def near(p, q, gap=0.004):
+    return (
+        p[0] < q[2] + gap
+        and q[0] < p[2] + gap
+        and p[1] < q[3] + gap
+        and q[1] < p[3] + gap
+    )
+
+
+FINE = 3
+
+
+def fine(a, b, m, sheet, placed, ignore):
+    w, h = (n * FINE for n in sheet)
+    x, xt = gray(a, width=w), gray(a, True, w)
+    y, yt = gray(b, width=w), gray(b, True, w)
+    x, xt = (cv.resize(i, (w, h), interpolation=cv.INTER_NEAREST) for i in (x, xt))
+    grow = np.diag([placed[0] * FINE / y.shape[1], placed[1] * FINE / y.shape[0]])
+    direct = np.hstack([m[:, :2] @ grow, m[:, 2:] * FINE]).astype("float32")
+
+    def warp(im, fill, how=cv.INTER_LINEAR):
+        return cv.warpAffine(im, direct, (w, h), borderValue=fill, flags=how)
+
+    z = warp(y, 255)
+    small = [
+        cv.resize(i, sheet, interpolation=cv.INTER_AREA).astype("float32")
+        for i in (x, z)
+    ]
+    (dx, dy), _ = cv.phaseCorrelate(*small)
+    if max(abs(dx), abs(dy)) <= 2:
+        direct[:, 2] -= (dx * FINE, dy * FINE)
+        z = warp(y, 255)
+    words = cv.dilate(xt | warp(yt, 0, cv.INTER_NEAREST), np.ones((13, 13), np.uint8))
+    seen = cv.erode(
+        warp(np.ones_like(y), 0, cv.INTER_NEAREST), np.ones((25, 25), np.uint8)
+    )
+    for im in (x, z):
+        im[(words > 0) | (seen == 0)] = 255
+        for l, t, r, v in ignore:
+            im[int(t * h) : int(v * h) + 1, int(l * w) : int(r * w) + 1] = 255
+    u, z = (x < 170).astype("uint8"), (z < 170).astype("uint8")
+    out = []
+    for side, p, q in (("a", u, z), ("b", z, u)):
+        delta = p * (1 - cv.dilate(q, np.ones((5, 5), np.uint8)))
+        merged = cv.dilate(delta, np.ones((39, 39), np.uint8))
+        for l, t, r, s, _ in cv.connectedComponentsWithStats(merged)[2][1:]:
+            if delta[t : t + s, l : l + r].sum() >= 24:
+                box = (l / w, t / h, (l + r) / w, (t + s) / h)
+                out.append((side, [float(n) for n in box]))
+    return out
 
 
 def visual(a, b, ignore):
@@ -141,9 +205,19 @@ def visual(a, b, ignore):
             other = differences(turned)
             if not found or sum(map(len, other)) < sum(map(len, found)):
                 m, found = turned, other
+    ratio = size(b)[0] / size(a)[0] if xt.any() and yt.any() else 0
+    if 0.9 < ratio < 1.1:
+        crowded = not found or len(found[0]) + len(found[1]) > 40
+        if crowded or abs(ratio - 1) > 1e-4:
+            level = np.float32([[ratio * w / bw, 0, 0], [0, ratio * w / bw, 0]])
+            if agree(x, cv.warpAffine(y, level, (w, h), borderValue=255)):
+                other = differences(level)
+                if not found or sum(map(len, other)) <= sum(map(len, found)):
+                    m, found = level, other
     if not found or len(found[0]) + len(found[1]) > 400:
         return fail
     old, new = found
+    taken = [box for box, *_ in old + new]
     back = cv.invertAffineTransform(m)
 
     def shifted(box):
@@ -176,6 +250,15 @@ def visual(a, b, ignore):
         else:
             changes.append({"type": "Removed", "a": box, "b": None})
     changes.extend({"type": "Added", "a": None, "b": shifted(n[0])} for n in new)
+    level = abs(m[1, 0]) < 1e-6 and abs(m[0, 0] * bw / w - ratio) < 1e-4
+    if level and len(changes) <= 40:
+        for side, box in fine(a, b, m, (w, h), (bw, bh), ignore):
+            if not any(near(box, t) for t in taken):
+                changes.append(
+                    {"type": "Removed", "a": box, "b": None}
+                    if side == "a"
+                    else {"type": "Added", "a": None, "b": shifted(box)}
+                )
     return {
         "regions": changes,
         "aligned": True,
@@ -285,8 +368,44 @@ def semantic(left, right, offset=(0, 0)):
     return out
 
 
-def separate_ocr_noise(x, y, records, changes):
-    """Only isolate one-sided, unedited OCR detections with unchanged source pixels."""
+def same_ink(x, y, box, result):
+    m = result.get("transform", [[1, 0, 0], [0, 1, 0]])
+    if abs(m[1][0]) > 1e-6 or abs(m[0][0] - 1) > 1e-6:
+        return False
+    dx, dy = result.get("offset", (0, 0))
+    l, t, r, v = box
+    pad = 0.004
+    crops = []
+    for s, (u, w) in ((x, (0, 0)), (y, (dx, dy))):
+        area = (l + u - pad, t + w - pad, r + u + pad, v + w + pad)
+        if min(area) < 0 or max(area) > 1:
+            return False
+        crop = np.array(render(s["path"], s["page"], 5000, area).convert("L"))
+        crops.append(crop)
+    a, b = crops
+    if abs(a.shape[1] / b.shape[1] - 1) > 0.1 or abs(a.shape[0] / b.shape[0] - 1) > 0.1:
+        return False
+    k = 144 / (a.shape[0] * (v - t) / (v - t + 2 * pad))
+    shape = (max(16, round(a.shape[1] * k)), max(16, round(a.shape[0] * k)))
+    a, b = (cv.resize(i, shape, interpolation=cv.INTER_CUBIC) for i in (a, b))
+    (ex, ey), _ = cv.phaseCorrelate(a.astype("float32"), b.astype("float32"))
+    if max(abs(ex), abs(ey)) > 36:
+        return False
+    b = cv.warpAffine(b, np.float32([[1, 0, -ex], [0, 1, -ey]]), shape, borderValue=255)
+    u, w = ((i[8:-8, 8:-8] < 170).astype("uint8") for i in (a, b))
+    if min(u.sum(), w.sum()) < 300:
+        return False
+    grow = cv.getStructuringElement(cv.MORPH_ELLIPSE, (5, 5))
+    for p, q in ((u, w), (w, u)):
+        delta = p * (1 - cv.dilate(q, grow))
+        blobs = cv.connectedComponentsWithStats(delta)[2][1:]
+        if len(blobs) and blobs[:, 4].max() > 15:
+            return False
+    return True
+
+
+def separate_ocr_noise(x, y, records, changes, result=None):
+    result = result or {}
     from math import ceil, floor
 
     from PIL import Image, ImageChops
@@ -299,14 +418,24 @@ def separate_ocr_noise(x, y, records, changes):
         and by_id[c["source"]]["method"].endswith("OCR")
         and not by_id[c["source"]]["version"]
     ]
+    offset = result.get("offset", (0, 0))
+    noise = []
+    for c in candidates:
+        if by_id[c["source"]]["kind"] == "bom":
+            continue
+        box = c["a"] or [v - offset[i % 2] for i, v in enumerate(c["b"])]
+        if same_ink(x, y, box, result):
+            noise.append(c)
+    changes = [c for c in changes if c not in noise]
+    candidates = [c for c in candidates if c not in noise]
     if (
         not candidates
+        or any(offset)
         or any(s["path"].endswith(".pdf") for s in (x, y))
         or (x["w"], x["h"]) != (y["w"], y["h"])
         or x["w"] * x["h"] > 24000000
     ):
-        return changes, []
-    noise = []
+        return changes, noise
     with Image.open(x["path"]) as a, Image.open(y["path"]) as b:
         for c in candidates:
             l, t, r, v = c["a"] or c["b"]

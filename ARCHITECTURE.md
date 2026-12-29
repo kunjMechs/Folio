@@ -40,7 +40,9 @@ What happens to an upload:
 | --- | --- |
 | `app/api.py` | REST API and login |
 | `app/drawing.py` | File checks and page rendering |
-| `app/extract.py` | Title block, parts list, callouts and OCR |
+| `app/extract.py` | Reads one sheet and flags doubtful rows |
+| `app/parser.py` | Title block, parts list and callouts from words |
+| `app/ocr.py`, `app/raster.py` | Tesseract readings, and tables, frames and balloons on scans |
 | `app/gdt.py` | Tolerance symbols on scans |
 | `app/cad.py` | STEP and DXF |
 | `app/compare.py` | Sheet alignment and changes |
@@ -76,7 +78,7 @@ A Gemini reading is only a suggestion. A record changes only when a person saves
 
 **STEP and DXF.** Both are turned into vector PDF sheets, and then follow the same path as any drawing. A STEP model gets three views, overall size, hole diameters, volume and a parts list. Its 3D shape is stored for the 3D view.
 
-Unclear readings are flagged **Needs review**.
+Unclear readings are flagged **Needs review**. On scans this includes an item number that breaks the order of the list and a material made only of punctuation. A title cell with a label but no reading is read once more on its own. Title fields that are still missing are listed under **Fields**.
 
 ## 4. Spatial coordinate mapping
 
@@ -94,9 +96,9 @@ The vertical position works the same way. Because boxes are fractions of the she
 
 **Pair the sheets.** Sheets pair by a choice the reviewer confirmed, then by printed sheet number, then by order. If part or sheet numbers differ or are missing, the reviewer must confirm the pair first.
 
-**Align them.** A simple shift is tried first. If too much still differs, matching points in both images give the rotation, scale and shift. A poor match is rejected instead of reporting false changes.
+**Align them.** A simple shift is tried first. If too much still differs, matching points in both images give the rotation, scale and shift. Vector sheets are also tried at their true scale, because repeated holes on a sparse sheet can mislead both methods. A poor match is rejected instead of reporting false changes.
 
-**Find visual changes.** Both sheets are rendered up to 1800 pixels wide. Text is masked, and the remaining ink is compared and grouped into regions. A region is added, removed or moved. A moved feature counts once and shows both places.
+**Find visual changes.** Both sheets are rendered up to 1800 pixels wide. Text is masked, and the remaining ink is compared and grouped into regions. A region is added, removed or moved. A moved feature counts once and shows both places. Two vector sheets at the same scale are compared again at 5400 pixels, which finds a hole that grew by about 0.7 mm on paper.
 
 **Find data changes.** These are compared as values, not as pixels:
 
@@ -106,7 +108,7 @@ The vertical position works the same way. Because boxes are fractions of the she
 | Parts | Name and item number |
 | Dimensions, tolerances and notes | Position on the aligned sheet |
 
-A reordered parts row is not a change. A tolerance change also says whether the limits became tighter. The summary stays marked as incomplete until every sheet is read and paired, so an unread area is never reported as removed.
+A callout read on only one scan is set aside when the print at that place is the same on both sheets. It stays listed under **Read differences**. A reordered parts row is not a change. A tolerance change also says whether the limits became tighter. The summary stays marked as incomplete until every sheet is read and paired, so an unread area is never reported as removed.
 
 ## 6. Database and traceability
 
@@ -119,7 +121,7 @@ A reordered parts row is not a change. A tolerance change also says whether the 
 | `parts` | Item, name, quantity, material and part number. The parent link is in `records` |
 | `callouts` | Type, nominal value, limits and unit |
 | `anchors` | Extra source regions of a record |
-| `history` | Old value, new value, reviewer, reason and time |
+| `history` | Old value, new value, typed reviewer name, signed-in login, reason and time |
 | `jobs`, `attempts`, `suggestions` | Work queue, each try and cloud readings |
 | `pairings`, `cache` | Confirmed sheet pairs and stored results |
 
@@ -154,7 +156,7 @@ Every part and tolerance leads back to its file, revision, sheet and box. The da
 | One process reads a sheet tile by tile | A dense A0 scan took 72 seconds and 0.9 GB on an Apple M5. A slower computer may reach the 270 second limit | Make each tile its own job and use several workers |
 | English OCR reads small or crossed text | Text on hatching, under lines or in other languages can be missed or misread | Train a detector on labeled industrial sheets and send only its crops to OCR or a vision model |
 | Tables are found by rules | Merged cells, unusual headers and nesting without dotted numbers need manual work | Add a table model and keep the rules as a check |
-| Changes are found at 1800 pixels width | Tiny edits can disappear and close edits can merge | Compare tile by tile at full resolution, and compare lines directly in vector files |
+| Scans are compared at 1800 pixels width | Tiny edits can disappear and close edits can merge | Compare tile by tile at full resolution, and compare lines directly in vector files |
 | One alignment for the whole sheet | Warped scans or separately moved views give false changes or are rejected | Align each view on its own |
 
 On 12 public industrial sheets, all 159 selected values were found, but only after four fixes made on those same sheets. This does not predict accuracy on new blueprints.
@@ -164,14 +166,16 @@ For many users: run workers on separate machines, move files to object storage, 
 ## 10. Hosted demo
 
 The [live demo](https://folio.137-23-38-12.sslip.io:6060) runs on one Oracle Cloud virtual machine with 2 cores and 1 GB of memory. Caddy provides HTTPS and passes requests to Folio. Folio has its own database and a memory limit. Gemini is off.
-
+### Credentials are
+Email: admin@gmail.com
+Password: Admin@1234
 Vercel, Netlify and Cloudflare functions were not used. A sheet can take minutes, Tesseract and Open Cascade are native programs, and the worker must keep running between requests.
 
 The cost is one small machine that does not grow with load. Run large scans locally.
 
 ## 11. Security
 
-- One administrator login, checked by the server. There are no separate users or roles.
+- Logins come from `FOLIO_USERS`. Without it, each start prints a random one. There are no roles.
 - Five wrong tries block an address for five minutes. A session lasts seven days and ends when the server restarts.
 - Uploads are limited to 100 MB and 50 sheets per revision, 150 megapixels per image and 25 MB per STEP model.
 - Files are read in separate processes, but not in a sandbox. Use trusted files.

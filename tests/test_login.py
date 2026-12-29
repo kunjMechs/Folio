@@ -85,3 +85,36 @@ def test_session_expires(visitor, monkeypatch):
     now = api.time.time()
     monkeypatch.setattr(api.time, "time", lambda: now + api.SESSION_SECONDS + 1)
     assert visitor.get("/api/projects").status_code == 401
+
+
+def test_each_login_signs_its_own_corrections(visitor):
+    from test_import import upload
+
+    from app import worker
+
+    assert attempt(visitor, "second@example.com", "Admin@1234").status_code == 401
+    assert attempt(visitor, "second@example.com", "Other:pass1").status_code == 200
+    assert visitor.get("/api/session").json() == {"email": "second@example.com"}
+    upload(visitor)
+    assert worker.step()
+    row = visitor.get("/api/projects/test").json()["sheets"][0]["records"][0]
+    edit = {
+        "version": 0,
+        "fields": {k: v + "x" for k, v in row["fields"].items()},
+        "reviewer": "Somebody else",
+        "reason": "Check",
+    }
+    assert visitor.patch(f"/api/records/{row['id']}", json=edit).status_code == 200
+    (entry,) = visitor.get("/api/projects/test").json()["history"]
+    assert entry["account"] == "second@example.com"
+    assert "second@example.com" in visitor.get("/api/export/test/html").text
+
+
+def test_without_configured_users_the_password_is_random(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FOLIO_USERS")
+    (first, made), (second, _) = api.accounts(), api.accounts()
+    assert made and first != second
+    monkeypatch.setenv("FOLIO_USERS", "no-password")
+    with pytest.raises(RuntimeError):
+        api.accounts()

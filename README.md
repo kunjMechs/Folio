@@ -35,7 +35,6 @@ Needs [Homebrew](https://brew.sh).
 ```sh
 brew install uv tesseract postgresql@17
 brew services start postgresql@17
-"$(brew --prefix postgresql@17)/bin/createdb" folio
 uv run --frozen python folio.py
 ```
 
@@ -46,8 +45,7 @@ sudo apt update
 sudo apt install -y curl postgresql tesseract-ocr libgl1
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source ~/.local/bin/env
-sudo -u postgres createuser "$USER"
-sudo -u postgres createdb -O "$USER" folio
+sudo -u postgres createuser --createdb "$USER"
 uv run --frozen python folio.py
 ```
 
@@ -61,38 +59,34 @@ winget install -e --id UB-Mannheim.TesseractOCR
 winget install -e --id PostgreSQL.PostgreSQL.17 --interactive
 ```
 
-2. Open a new PowerShell in the `Folio` folder. Create the database.
-
-```powershell
-& "C:\Program Files\PostgreSQL\17\bin\createdb.exe" -U postgres folio
-```
-
-3. Start. Replace `YOUR_PASSWORD`.
+2. Open a new PowerShell in the `Folio` folder and start. Replace `YOUR_PASSWORD`.
 
 ```powershell
 $env:PYTHONUTF8 = "1"
 $env:Path += ";C:\Program Files\Tesseract-OCR"
-$env:FOLIO_DATABASE_URL = "postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/folio"
+$env:FOLIO_DATABASE_URL = "postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/kunj_folio_assigement"
 uv run --frozen python folio.py
 ```
 
 ### Open
 
 1. Go to <http://127.0.0.1:8042>
-2. Sign in with `admin@gmail.com` and `Admin@1234`
+2. Sign in. Without `FOLIO_USERS`, the terminal prints a random login for this run
 3. The example shows **4 visual changes and 6 record changes**
 
-Press Ctrl+C to stop. Next time, run only the last command. On Windows, repeat step 3.
+Press Ctrl+C to stop. Next time, run only the last command. On Windows, repeat step 2.
+
+The first start creates the `kunj_folio_assigement` database and all its tables.
 
 | Problem | Fix |
 | --- | --- |
-| Cannot connect to PostgreSQL | Start PostgreSQL and check that the `folio` database exists |
+| Cannot connect to PostgreSQL | Start PostgreSQL. If you set `FOLIO_DATABASE_URL`, check its user and password |
 | Scans are not read | Run `tesseract --list-langs` and check for `eng` |
 | Port 8042 is in use | Set the `PORT` environment variable to another number |
 
-Tested on Apple Silicon macOS. The app also runs on an Ubuntu 24.04 server. Windows is not tested.
+Tested on Apple Silicon macOS. The app also runs on an Ubuntu 24.04 server. The accuracy check and all tests also ran on Windows 11 with PostgreSQL 18.4 and Tesseract 5.4.0.
 
-The login is set as `ADMIN` in `app/api.py`. Change it before you host private drawings. To use another database, set `FOLIO_DATABASE_URL`.
+Set your own logins in `.env` as `FOLIO_USERS=ana@example.com:password1,raj@example.com:password2`. Passwords cannot contain a comma. History records which login made each change. To use another database, set `FOLIO_DATABASE_URL`.
 
 ## Try it in two minutes
 
@@ -176,4 +170,4 @@ All data is also available through a REST API. Sign in first, then open <http://
 
 Records are stored in PostgreSQL and uploaded files in the `.data` folder. Back up both together. To try Folio without keeping anything, run `uv run --frozen python folio.py --temporary`.
 
-There is one shared login, so everyone who signs in can see and delete every project.
+Give each reviewer their own login. There are no roles, so everyone who signs in can see and delete every project.

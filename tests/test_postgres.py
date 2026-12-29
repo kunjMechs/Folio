@@ -1,5 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
+import psycopg
+import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 from test_import import upload
 
 from app import store
@@ -58,3 +63,29 @@ def test_queryable_quantity_and_ambiguous_scan(client):
             ).fetchone()["qty"]
             == "A/R"
         )
+
+
+def test_first_launch_creates_database_and_tables(monkeypatch, tmp_path):
+    name = "folio_test_" + uuid4().hex
+    server = make_conninfo(store.DATABASE_URL, dbname="postgres")
+    with psycopg.connect(server, autocommit=True) as admin:
+        if not admin.execute(
+            "select rolcreatedb or rolsuper from pg_roles where rolname=current_user"
+        ).fetchone()[0]:
+            pytest.skip("This PostgreSQL user cannot create databases")
+        monkeypatch.setattr(
+            store, "DATABASE_URL", make_conninfo(store.DATABASE_URL, dbname=name)
+        )
+        monkeypatch.setattr(store, "ROOT", tmp_path)
+        try:
+            store.init()
+            with store.db() as db:
+                db.execute("create table kept(id int)")
+            store.init()
+            with store.db() as db:
+                assert db.execute("select version from meta").fetchone()["version"] == 2
+                assert db.execute("select to_regclass('kept') as t").fetchone()["t"]
+        finally:
+            admin.execute(
+                sql.SQL("drop database if exists {}").format(sql.Identifier(name))
+            )

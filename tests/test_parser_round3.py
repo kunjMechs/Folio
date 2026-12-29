@@ -360,9 +360,10 @@ def test_skewed_scan_is_straightened_before_reading(tmp_path):
 
 def test_low_confidence_number_on_a_scan_is_flagged():
     from app import extract as module
+    from app import ocr
 
     words = [
-        (0.1, 0.1, 0.15, 0.12, module.Faint("400")),
+        (0.1, 0.1, 0.15, 0.12, ocr.Faint("400")),
         (0.1, 0.3, 0.15, 0.32, "100"),
     ]
     rows = module.parse(words, "OCR")
@@ -370,7 +371,7 @@ def test_low_confidence_number_on_a_scan_is_flagged():
         ("400", True),
         ("100", False),
     ]
-    assert module.NUMERIC_CONFIDENCE > 60
+    assert ocr.NUMERIC_CONFIDENCE > 60
 
 
 def test_sideways_scan_reads_the_table_cell_by_cell(tmp_path):

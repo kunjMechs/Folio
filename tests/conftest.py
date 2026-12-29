@@ -1,5 +1,9 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
+
+os.environ["FOLIO_USERS"] = "admin@gmail.com:Admin@1234, second@example.com:Other:pass1"
 
 from app import api, store
 

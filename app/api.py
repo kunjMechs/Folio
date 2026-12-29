@@ -3,6 +3,7 @@ import hashlib
 import io
 import itertools
 import json
+import os
 import secrets
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import uuid
 from pathlib import Path
 
 import httpx
+from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,13 +39,31 @@ async def local_only(req: Request, call_next):
         return Response(status_code=403)
     path = req.url.path
     public = path in ("/", "/api/login") or path.startswith("/assets/")
-    signed = SESSIONS.get(req.cookies.get("folio_session", ""), 0) > time.time()
+    end, account = SESSIONS.get(req.cookies.get("folio_session", ""), (0, None))
+    signed = end > time.time()
+    req.state.account = account
     if not public and not signed:
         return JSONResponse({"detail": "Sign in to continue."}, 401)
     return await call_next(req)
 
 
-ADMIN = {"email": "admin@gmail.com", "password": "Admin@1234"}
+def accounts():
+    raw = os.getenv("FOLIO_USERS") or dotenv_values(".env", interpolate=False).get(
+        "FOLIO_USERS"
+    )
+    if not raw:
+        return {"admin@localhost": secrets.token_urlsafe(12)}, True
+    users = {}
+    for pair in raw.split(","):
+        email, _, password = pair.strip().partition(":")
+        if not email or not password:
+            raise RuntimeError("Write FOLIO_USERS as email:password, email:password")
+        users[email.strip().lower()] = password
+    return users, False
+
+
+USERS, GENERATED = accounts()
+ADMIN = dict(zip(("email", "password"), next(iter(USERS.items())), strict=True))
 SESSION_SECONDS = 7 * 86400
 SESSIONS = {}
 FAILED = {}
@@ -63,19 +83,17 @@ def login(body: Login, req: Request, reply: Response):
         del FAILED[key]
     if len(FAILED.get(host, [])) >= 5:
         raise HTTPException(429, "Too many tries. Wait 5 minutes, then try again.")
-    given = (body.email.strip().lower(), body.password)
-    match = [
-        secrets.compare_digest(a.encode(), b.encode())
-        for a, b in zip(given, ADMIN.values(), strict=True)
-    ]
-    if not all(match):
+    email = body.email.strip().lower()
+    known = USERS.get(email, "")
+    right = secrets.compare_digest(body.password.encode(), known.encode())
+    if not (known and right):
         FAILED.setdefault(host, []).append(now)
         raise HTTPException(401, "Email or password is incorrect.")
     FAILED.pop(host, None)
-    for key in [k for k, end in SESSIONS.items() if end < now]:
+    for key in [k for k, (end, _) in SESSIONS.items() if end < now]:
         del SESSIONS[key]
     token = secrets.token_urlsafe(32)
-    SESSIONS[token] = now + SESSION_SECONDS
+    SESSIONS[token] = (now + SESSION_SECONDS, email)
     reply.set_cookie(
         "folio_session",
         token,
@@ -84,12 +102,12 @@ def login(body: Login, req: Request, reply: Response):
         samesite="strict",
         secure=req.url.scheme == "https",
     )
-    return {"email": ADMIN["email"]}
+    return {"email": email}
 
 
 @app.get("/api/session")
-def session():
-    return {"email": ADMIN["email"]}
+def session(req: Request):
+    return {"email": req.state.account}
 
 
 class Reviewed(BaseModel):
@@ -309,7 +327,7 @@ def project_data(project: str):
         logs = [
             dict(r)
             for r in d.execute(
-                """select h.id,h.record,h.old::text,h.new::text,h.reviewer,h.reason,h.action,
+                """select h.id,h.record,h.old::text,h.new::text,h.reviewer,h.account,h.reason,h.action,
                 to_char(h.at, 'YYYY-MM-DD HH24:MI:SS') as at,s.id as sheet,s.revision,s.page,
                 f.name as source_name,h.box
                 from history h join records c on c.id=h.record join sheets s on s.id=c.sheet
@@ -432,7 +450,7 @@ class Annotation(Review):
 
 
 @app.post("/api/sheets/{sid}/records", status_code=201)
-def annotate(sid: int, e: Annotation):
+def annotate(sid: int, e: Annotation, req: Request):
     """Preserve a missed observation as manually supplied evidence."""
     keys = set(e.fields)
     require(store.valid_box(e.box), "Select a region within the sheet.", 422)
@@ -491,14 +509,22 @@ def annotate(sid: int, e: Annotation):
         if e.kind == "bom":
             store.relink(d, sid)
         d.execute(
-            "insert into history(record,old,new,reviewer,reason,box) values(%s,%s,%s,%s,%s,%s)",
-            (i, Jsonb({}), Jsonb(e.fields), e.reviewer, e.reason, Jsonb(list(e.box))),
+            "insert into history(record,old,new,reviewer,reason,box,account) values(%s,%s,%s,%s,%s,%s,%s)",
+            (
+                i,
+                Jsonb({}),
+                Jsonb(e.fields),
+                e.reviewer,
+                e.reason,
+                Jsonb(list(e.box)),
+                req.state.account,
+            ),
         )
     return {"id": i}
 
 
 @app.patch("/api/records/{i}")
-def edit(i: int, e: Edit):
+def edit(i: int, e: Edit, req: Request):
     with store.db() as d:
         require(
             d.execute(
@@ -535,8 +561,16 @@ def edit(i: int, e: Edit):
         if row["kind"] == "callout":
             store.callout(d, i, e.fields["text"])
         d.execute(
-            "insert into history(record,old,new,reviewer,reason,box) values(%s,%s,%s,%s,%s,%s)",
-            (i, Jsonb(row["fields"]), new, e.reviewer, e.reason, Jsonb(row["box"])),
+            "insert into history(record,old,new,reviewer,reason,box,account) values(%s,%s,%s,%s,%s,%s,%s)",
+            (
+                i,
+                Jsonb(row["fields"]),
+                new,
+                e.reviewer,
+                e.reason,
+                Jsonb(row["box"]),
+                req.state.account,
+            ),
         )
     return {"version": e.version + 1}
 
@@ -546,7 +580,7 @@ class Confirmation(Reviewed):
 
 
 @app.post("/api/records/{i}/confirm")
-def confirm(i: int, e: Confirmation):
+def confirm(i: int, e: Confirmation, req: Request):
     """Accept an uncertain reading as it stands. The value and its version stay; the check is logged."""
     with store.db() as d:
         row = require(
@@ -559,7 +593,7 @@ def confirm(i: int, e: Confirmation):
         )
         require(row["flag"], "This record is not waiting for review.", 409)
         d.execute("update records set flag=0 where id=%s", (i,))
-        log(d, i, row["fields"], e, row["box"], "confirm")
+        log(d, i, row["fields"], e, row["box"], "confirm", req.state.account)
     return {"flag": 0}
 
 
@@ -613,12 +647,12 @@ def diff(a: int, b: int, confirmed: bool = False):
             )
     masks = [r["box"] for r in left + right if r["method"].endswith("OCR")]
     mask_id = hashlib.sha256(json.dumps(masks).encode()).hexdigest()
-    key = f"diff6:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}:{mask_id}"
+    key = f"diff7:{x['digest']}:{x['page']}:{y['digest']}:{y['page']}:{mask_id}"
     result = store.cached(key, lambda: compare.visual(x, y, masks))
     changes = compare.semantic(left, right, result.get("offset", (0, 0)))
     noise = []
-    if result["aligned"] and not any(result.get("offset", [])):
-        changes, noise = compare.separate_ocr_noise(x, y, left + right, changes)
+    if result["aligned"]:
+        changes, noise = compare.separate_ocr_noise(x, y, left + right, changes, result)
     return result | {"changes": changes, "ocr_discrepancies": noise}
 
 
@@ -892,7 +926,7 @@ class Region(Reviewed):
 
 
 @app.post("/api/records/{i}/anchors", status_code=201)
-def add_anchor(i: int, e: Region):
+def add_anchor(i: int, e: Region, req: Request):
     """Attach one more source region, for evidence split across a sheet or sheets."""
     require(store.valid_box(e.box), "Select a region within the sheet.", 422)
     with store.db() as d:
@@ -905,20 +939,20 @@ def add_anchor(i: int, e: Region):
             raise HTTPException(
                 422, "Evidence must come from a sheet of the same revision."
             )
-        log(d, i, row["fields"], e, list(e.box), "source_added")
+        log(d, i, row["fields"], e, list(e.box), "source_added", req.state.account)
 
 
-def log(d, record, fields, who, box, action):
+def log(d, record, fields, who, box, action, account):
     """Record a review step that leaves the value as it is."""
     same = Jsonb(fields)
     d.execute(
-        "insert into history(record,old,new,reviewer,reason,box,action) values(%s,%s,%s,%s,%s,%s,%s)",
-        (record, same, same, who.reviewer, who.reason, Jsonb(box), action),
+        "insert into history(record,old,new,reviewer,reason,box,action,account) values(%s,%s,%s,%s,%s,%s,%s,%s)",
+        (record, same, same, who.reviewer, who.reason, Jsonb(box), action, account),
     )
 
 
 @app.delete("/api/records/{i}/anchors/{n}")
-def remove_anchor(i: int, n: int, e: Reviewed):
+def remove_anchor(i: int, n: int, e: Reviewed, req: Request):
     """Detach the n-th further source region, counted from zero in the order records list them."""
     with store.db() as d:
         gone = require(
@@ -930,7 +964,15 @@ def remove_anchor(i: int, n: int, e: Reviewed):
             ).fetchone()
         )
         fields = d.execute("select fields from records where id=%s", (i,)).fetchone()
-        log(d, i, fields["fields"], e, gone["box"], "source_removed")
+        log(
+            d,
+            i,
+            fields["fields"],
+            e,
+            gone["box"],
+            "source_removed",
+            req.state.account,
+        )
     return {}
 
 

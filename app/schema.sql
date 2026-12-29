@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS history (
 );
 ALTER TABLE history ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'edit'
     CHECK (action IN ('edit','confirm','source_added','source_removed'));
+ALTER TABLE history ADD COLUMN IF NOT EXISTS account text;
 CREATE TABLE IF NOT EXISTS suggestions (
     record bigint PRIMARY KEY REFERENCES records ON DELETE CASCADE,
     state text NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting','done','failed')),

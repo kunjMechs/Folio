@@ -10,6 +10,7 @@ from uuid import uuid4
 import psycopg
 from dotenv import dotenv_values
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -17,7 +18,7 @@ ROOT = Path(os.getenv("REVIEW_HOME", ".data")).resolve()
 DATABASE_URL = (
     os.getenv("FOLIO_DATABASE_URL")
     or dotenv_values(".env", interpolate=False).get("FOLIO_DATABASE_URL")
-    or "dbname=folio"
+    or "dbname=kunj_folio_assigement"
 )
 VERSION = 2
 ATTEMPTS = 3
@@ -41,7 +42,31 @@ def db():
         yield d
 
 
+def ensure_database():
+    """Create the configured database on first launch. Never touch an existing one."""
+    try:
+        psycopg.connect(DATABASE_URL, connect_timeout=5).close()
+        return
+    except psycopg.OperationalError:
+        name = conninfo_to_dict(DATABASE_URL).get("dbname")
+        if not name:
+            raise
+        server = make_conninfo(DATABASE_URL, dbname="postgres", connect_timeout=5)
+        with psycopg.connect(server, autocommit=True) as d:
+            if d.execute(
+                "select 1 from pg_database where datname=%s", (name,)
+            ).fetchone():
+                raise
+            try:
+                d.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+            except psycopg.errors.InsufficientPrivilege as exc:
+                raise RuntimeError(
+                    f"Database {name} is missing and this PostgreSQL user cannot create it. Create it with createdb or allow the user to create databases."
+                ) from exc
+
+
 def init():
+    ensure_database()
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     with db() as d:
         seen = d.execute(

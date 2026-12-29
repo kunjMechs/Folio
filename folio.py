@@ -29,7 +29,7 @@ def main():
         raise SystemExit(
             "Missing web build. Run npm --prefix web ci and npm --prefix web run build."
         )
-    from app.api import app, health
+    from app.api import ADMIN, GENERATED, app, health
 
     store.init()
     resumed = store.recover()
@@ -38,6 +38,11 @@ def main():
     if not health()["ocr"]:
         print(
             "Tesseract English data unavailable. Vector examples work. Install Tesseract for scans.",
+            flush=True,
+        )
+    if GENERATED:
+        print(
+            f"No FOLIO_USERS set. Login for this run: {ADMIN['email']} / {ADMIN['password']}",
             flush=True,
         )
     stop = threading.Event()
@@ -70,5 +75,5 @@ if __name__ == "__main__":
         raise SystemExit(str(exc)) from exc
     except psycopg.OperationalError as exc:
         raise SystemExit(
-            "Cannot connect to PostgreSQL. Start the server and check the folio database and FOLIO_DATABASE_URL."
+            "Cannot connect to PostgreSQL. Start the server and check FOLIO_DATABASE_URL."
         ) from exc
