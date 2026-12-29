@@ -26,7 +26,7 @@ No time to sign in? Open [the sample report](docs/example.html) in a browser.
 
 ## Start locally
 
-The repository is private, so your GitHub account needs access before you can clone it. The web app is built once after cloning, which needs Node.js 22.12 or newer.
+The web app is built once after cloning, which needs Node.js 22.12 or newer.
 
 ### macOS
 
